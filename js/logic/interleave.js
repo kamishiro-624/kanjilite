@@ -61,8 +61,15 @@
    *               candidates the ones connected to what is already chosen come first. The batch is then put in
    *               teaching order: kinds alternate, and related items are never far apart.
    *
-   * Returns { batch, rest, mix: { radical, kanji, vocabulary }, pairs } where pairs is how many items in the batch are
-   * connected to another one in it.
+   * opts.currentLevel (the learner's level) switches on backlog handling, as WaniKani does it: while lessons from an
+   * earlier level are still waiting, the current level's own radicals and kanji are not stuck behind them. Up to half
+   * of every batch (rounded up) is taken from the current level's radicals and kanji, so the level keeps moving, and
+   * the rest comes from the backlog by the rules above (so old vocabulary and old kanji are still worked off).
+   * Without a backlog, or without currentLevel, nothing changes.
+   *
+   * Returns { batch, rest, mix: { radical, kanji, vocabulary }, pairs, fromCurrent } where pairs is how many items in
+   * the batch are connected to another one in it, and fromCurrent how many were pulled forward from the current level
+   * past a backlog (0 when there is none).
    */
   function composeBatch(queue, size, opts) {
     const mode = (opts && opts.mode) || 'mixed';
@@ -70,6 +77,7 @@
     if (mode === 'type' || queue.length <= 1) return finish(queue, queue.slice(0, n));
 
     const first = level(queue[0].subject);
+    const cur = opts && opts.currentLevel;
     const reach = Math.max(n * 4, 16);
     const windowItems = [];
     for (let i = 0; i < queue.length && windowItems.length < reach; i++) {
@@ -77,42 +85,57 @@
       windowItems.push(queue[i]);
     }
 
-    const kinds = TYPES.filter((t) => windowItems.some((x) => typeKey(x.subject) === t));
-    const fair = kinds.length > 1 ? Math.ceil(n / kinds.length) : n;
-    const chosen = [windowItems[0]];
-    const count = { radical: 0, kanji: 0, vocabulary: 0 };
-    count[typeKey(windowItems[0].subject)]++;
-    const taken = new Set([windowItems[0]]);
+    // A backlog: lessons are still waiting from an earlier level, and the current level has radicals or kanji
+    // unlocked. Those are what lets the level move on, so they are never left behind the old lessons.
+    const reserve = cur != null && first < cur
+      ? queue.filter((x) => typeKey(x.subject) !== 'vocabulary' && level(x.subject) === cur) : [];
 
+    const chosen = [];
+    const count = { radical: 0, kanji: 0, vocabulary: 0 };
+    const taken = new Set();
+    const add = (x) => { chosen.push(x); taken.add(x); count[typeKey(x.subject)]++; };
     const scoreOf = (x, idx) => {
       let conn = 0;
       for (const c of chosen) conn += strength(x.subject, c.subject);
       return Math.min(conn, 6) * 3 - idx * 0.35; // being earlier in the queue still matters
     };
-    while (chosen.length < n && taken.size < windowItems.length) {
-      let best = null, bestScore = -Infinity, bestAny = null, bestAnyScore = -Infinity;
-      windowItems.forEach((x, idx) => {
-        if (taken.has(x)) return;
-        const s = scoreOf(x, idx);
-        if (s > bestAnyScore) { bestAny = x; bestAnyScore = s; }
-        if (count[typeKey(x.subject)] < fair && s > bestScore) { best = x; bestScore = s; }
-      });
-      const pick = best || bestAny; // a kind that has run out of items does not leave the batch short
-      if (!pick) break;
-      chosen.push(pick); taken.add(pick); count[typeKey(pick.subject)]++;
+    /** Add items from `pool` until `chosen` holds `target`; no kind takes more than `fair` while another is available. */
+    const grow = (pool, target, fair) => {
+      while (chosen.length < target && pool.some((x) => !taken.has(x))) {
+        let best = null, bestScore = -Infinity, bestAny = null, bestAnyScore = -Infinity;
+        pool.forEach((x, idx) => {
+          if (taken.has(x)) return;
+          const s = scoreOf(x, idx);
+          if (s > bestAnyScore) { bestAny = x; bestAnyScore = s; }
+          if (count[typeKey(x.subject)] < fair && s > bestScore) { best = x; bestScore = s; }
+        });
+        add(best || bestAny); // a kind that has run out of items does not leave the batch short
+      }
+    };
+
+    let fromCurrent = 0;
+    if (reserve.length) {
+      const quota = Math.min(Math.ceil(n / 2), reserve.length);
+      const rk = ['radical', 'kanji'].filter((t) => reserve.some((x) => typeKey(x.subject) === t));
+      grow(reserve, quota, Math.ceil(quota / rk.length));
+      fromCurrent = chosen.length;
+    } else {
+      add(windowItems[0]);
     }
+    const kinds = TYPES.filter((t) => windowItems.some((x) => typeKey(x.subject) === t) || count[t]);
+    grow(windowItems, n, kinds.length > 1 ? Math.ceil(n / kinds.length) : n);
     // Only items more than a level ahead are left: the batch is still full, in queue order.
-    for (let i = 0; i < queue.length && chosen.length < n; i++) if (!taken.has(queue[i])) { chosen.push(queue[i]); taken.add(queue[i]); }
-    return finish(queue, order(chosen));
+    for (let i = 0; i < queue.length && chosen.length < n; i++) if (!taken.has(queue[i])) add(queue[i]);
+    return finish(queue, order(chosen), fromCurrent);
   }
 
-  function finish(queue, batch) {
+  function finish(queue, batch, fromCurrent) {
     const inBatch = new Set(batch);
     const mix = { radical: 0, kanji: 0, vocabulary: 0 };
     batch.forEach((x) => { mix[typeKey(x.subject)]++; });
     let pairs = 0;
     batch.forEach((x) => { if (batch.some((y) => y !== x && connected(x.subject, y.subject))) pairs++; });
-    return { batch, rest: queue.filter((x) => !inBatch.has(x)), mix, pairs };
+    return { batch, rest: queue.filter((x) => !inBatch.has(x)), mix, pairs, fromCurrent: fromCurrent || 0 };
   }
 
   /** Teaching order: the kinds alternate (the kind with most items left goes next, so no two of a kind sit side by

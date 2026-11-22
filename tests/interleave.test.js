@@ -89,6 +89,52 @@ test('never reaches more than one level past the front of the queue, unless noth
   assert.equal(I.composeBatch(short, 4, { mode: 'mixed' }).batch.length, 4);
 });
 
+// A backlog: vocabulary (and some kanji) are still waiting from level 4, and level 5 has unlocked its radicals and kanji.
+const backlogQueue = () => [].concat(
+  Array.from({ length: 4 }, () => item(subj('kanji', 4))),
+  Array.from({ length: 60 }, () => item(subj('vocabulary', 4))),
+  Array.from({ length: 5 }, () => item(subj('radical', 5))),
+  Array.from({ length: 5 }, () => item(subj('kanji', 5))));
+
+test('backlog: the current level\'s radicals and kanji still appear, though level 4 has far more lessons waiting', () => {
+  const q = backlogQueue();
+  [3, 5, 10].forEach((n) => {
+    const r = I.composeBatch(q, n, { mode: 'mixed', currentLevel: 5 });
+    const cur = r.batch.filter((x) => x.subject.data.level === 5 && I.typeKey(x.subject) !== 'vocabulary');
+    assert.equal(r.batch.length, n);
+    assert.equal(cur.length, Math.ceil(n / 2), 'n=' + n + ' ' + cur.length);
+    assert.equal(r.fromCurrent, cur.length);
+    assert.equal(r.batch.length + r.rest.length, q.length);
+    assert.ok(r.batch.some((x) => x.subject.data.level === 4), 'the backlog is still worked off');
+  });
+});
+
+test('backlog: both radicals and kanji of the current level are offered', () => {
+  const r = I.composeBatch(backlogQueue(), 6, { mode: 'mixed', currentLevel: 5 });
+  const cur = r.batch.filter((x) => x.subject.data.level === 5);
+  assert.ok(cur.some((x) => x.subject.object === 'radical') && cur.some((x) => x.subject.object === 'kanji'));
+});
+
+test('backlog: with fewer current-level items than the share, the rest of the batch is the backlog', () => {
+  const q = [].concat(Array.from({ length: 12 }, () => item(subj('vocabulary', 4))), [item(subj('radical', 5))]);
+  const r = I.composeBatch(q, 6, { mode: 'mixed', currentLevel: 5 });
+  assert.equal(r.batch.length, 6);
+  assert.equal(r.fromCurrent, 1);
+  assert.ok(r.batch.some((x) => x.subject.object === 'radical'));
+});
+
+test('no backlog, or no currentLevel: nothing is pulled forward', () => {
+  const q = backlogQueue();
+  assert.equal(I.composeBatch(q, 5, { mode: 'mixed' }).fromCurrent, 0);
+  const now = [].concat(Array.from({ length: 5 }, () => item(subj('radical', 5))), Array.from({ length: 5 }, () => item(subj('kanji', 5))), Array.from({ length: 5 }, () => item(subj('vocabulary', 5))));
+  assert.equal(I.composeBatch(now, 5, { mode: 'mixed', currentLevel: 5 }).fromCurrent, 0);
+});
+
+test('backlog: vocabulary from the current level is not reserved, only radicals and kanji', () => {
+  const q = [].concat(Array.from({ length: 20 }, () => item(subj('vocabulary', 4))), Array.from({ length: 10 }, () => item(subj('vocabulary', 5))));
+  assert.equal(I.composeBatch(q, 5, { mode: 'mixed', currentLevel: 5 }).fromCurrent, 0);
+});
+
 test('an empty-ish queue is fine', () => {
   assert.equal(I.composeBatch([], 5).batch.length, 0);
   assert.equal(I.composeBatch([queue[0]], 5).batch.length, 1);

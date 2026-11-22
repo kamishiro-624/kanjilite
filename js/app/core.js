@@ -137,7 +137,9 @@
     save(x) { try { localStorage.setItem(this.key, JSON.stringify(x)); } catch (e) { /* storage full or blocked */ } },
     clear() { localStorage.removeItem(this.key); },
   };
-  const LESSON_CAP = 100;
+  // Most lessons whose subjects are looked up at once. Large on purpose: with a backlog the current level's lessons can
+  // sit past the first hundred, and the subjects are kept on this device after the first download.
+  const LESSON_CAP = 1000;
 
   let toastTimer;
   function toast(msg, ms) {

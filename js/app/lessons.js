@@ -32,7 +32,9 @@
     const mixed = settings.lessonOrder === 'mixed';
     // Interleaved: radicals, kanji and words in one batch, related items close together (js/logic/interleave.js).
     // By type: the next few items in WaniKani's order, as before.
-    const { batch, rest, mix, pairs } = Interleave.composeBatch(remaining, size, { mode: settings.lessonOrder });
+    // With a backlog, the current level's radicals and kanji are still offered (see composeBatch), as WaniKani does.
+    const curLevel = S.userCache && S.userCache.u ? S.userCache.u.level : undefined;
+    const { batch, rest, mix, pairs, fromCurrent } = Interleave.composeBatch(remaining, size, { mode: settings.lessonOrder, currentLevel: curLevel });
 
     loading();
     const relIds = batch.flatMap((i) => i.subject.data.component_subject_ids || []);
@@ -75,9 +77,10 @@
     function mixNote() {
       const kinds = ['radical', 'kanji', 'vocabulary'].filter((t) => mix[t]).length;
       if (!mixed) return `<p class="muted lmix">${esc(Interleave.describeMix(mix))}, in WaniKani’s order.</p>`;
+      const ahead = fromCurrent ? ` ${fromCurrent === 1 ? '1 is' : fromCurrent + ' are'} from level ${curLevel}, your current level, so it keeps moving while older lessons are still waiting.` : '';
       const link = pairs ? ` ${pairs === batch.length ? 'They are' : pairs + ' of them are'} connected by a shared kanji or radical, so look for the link.` : '';
       return `<div class="lmix"><strong>${esc(Interleave.describeMix(mix))}</strong>
-        <span class="muted">${kinds > 1 ? 'Mixed on purpose: switching between radicals, kanji and words keeps you thinking, and it is what makes them stick.' : 'Only one kind is unlocked right now, so this batch is not mixed.'}${link}</span></div>`;
+        <span class="muted">${kinds > 1 ? 'Mixed on purpose: switching between radicals, kanji and words keeps you thinking, and it is what makes them stick.' : 'Only one kind is unlocked right now, so this batch is not mixed.'}${ahead}${link}</span></div>`;
     }
 
     /** Items in this batch tied to the current one, and words or kanji you already know that share its kanji or radical. */
