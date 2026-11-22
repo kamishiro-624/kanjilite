@@ -107,5 +107,87 @@
     return worst;
   }
 
-  root.Readings = { VERSION, classify, kanjiReadings };
+  /** Every form a kanji can take inside a word, with what kind of reading it is and whether its lessons teach it. */
+  function kanjiForms(kanji) {
+    const list = ((kanji && kanji.data && kanji.data.readings) || []).filter((r) => r.type !== 'nanori');
+    const anyTaught = list.some((r) => r.accepted_answer);
+    const out = [];
+    list.forEach((r) => {
+      const taught = anyTaught ? !!r.accepted_answer : !!r.primary;
+      const full = hira(r.reading).replace(/-/g, '');
+      const stem = full.split('.')[0];
+      const joined = full.replace(/\./g, '');
+      if (stem) out.push({ kana: stem, type: r.type, taught });
+      if (joined && joined !== stem) out.push({ kana: joined, type: r.type, taught });
+    });
+    return out;
+  }
+
+  /**
+   * Take one reading of a word apart, kanji by kanji: 正義 せいぎ -> 正 せい, 義 ぎ. Meant for the lesson on a word.
+   * Returns null when the word has no kanji, a kanji is missing from kanjiByChar, or there is no reading. Otherwise
+   *   { reading, cls, parts }  where cls is as for classify() and parts is a list of
+   *   { text, kana, kind: 'kanji' | 'kana', type: 'onyomi' | 'kunyomi' (kanji only), taught, change }
+   *   with change 'voiced' (rendaku: かみ -> がみ) or 'small-tsu' (がく -> がっ) when the kanji's reading is altered.
+   *   parts is null when the word cannot be built from its kanji's readings (大人 おとな): it is read as a whole.
+   * Of the ways to split a reading, the one that uses only taught readings, then only unchanged ones, is preferred.
+   */
+  function explain(vocab, kanjiByChar) {
+    const d = vocab && vocab.data;
+    if (!d || !d.characters) return null;
+    const chars = Array.from(d.characters).filter(isReadable);
+    if (!chars.some(isKanji) && !chars.includes('々')) return null;
+    const readings = (d.readings || []).slice().sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0)).map((r) => hira(r.reading)).filter(Boolean);
+    if (!readings.length) return null;
+    const tokens = [];
+    let prev = null;
+    for (const c of chars) {
+      if (isKanji(c)) {
+        const k = kanjiByChar[c];
+        if (!k) return null;
+        prev = { char: c, forms: kanjiForms(k) };
+        tokens.push(prev);
+      } else if (c === '々') {
+        if (!prev) return null;
+        tokens.push({ char: c, forms: prev.forms });
+      } else {
+        const last = tokens[tokens.length - 1];
+        if (last && last.kana != null) { last.kana += hira(c); last.text += c; } else tokens.push({ kana: hira(c), text: c });
+        prev = null;
+      }
+    }
+    const search = (reading, taughtOnly, voice) => {
+      const go = (ti, pos) => {
+        if (ti === tokens.length) return pos === reading.length ? [] : null;
+        const t = tokens[ti];
+        if (t.kana != null) {
+          if (!reading.startsWith(t.kana, pos)) return null;
+          const rest = go(ti + 1, pos + t.kana.length);
+          return rest && [{ text: t.text, kana: t.kana, kind: 'kana', taught: true, change: null }].concat(rest);
+        }
+        const last = ti === tokens.length - 1;
+        for (const f of t.forms) {
+          if (taughtOnly && !f.taught) continue;
+          const variants = [{ kana: f.kana, change: null }];
+          if (!last) geminated(f.kana).forEach((g) => variants.push({ kana: g, change: 'small-tsu' }));
+          if (voice && pos > 0) variants.slice().forEach((v) => voiced(v.kana).forEach((x) => variants.push({ kana: x, change: 'voiced' })));
+          for (const v of variants) {
+            if (!reading.startsWith(v.kana, pos)) continue;
+            const rest = go(ti + 1, pos + v.kana.length);
+            if (rest) return [{ text: t.char, kana: v.kana, kind: 'kanji', type: f.type, taught: f.taught, change: v.change }].concat(rest);
+          }
+        }
+        return null;
+      };
+      return go(0, 0);
+    };
+    const reading = readings[0];
+    let parts = search(reading, true, false), cls = 'regular';
+    if (!parts) { parts = search(reading, false, false); cls = 'new'; }
+    if (!parts) { parts = search(reading, false, true); cls = 'dakuten'; }
+    if (!parts) cls = 'different';
+    return { reading, cls, parts };
+  }
+
+  root.Readings = { VERSION, classify, kanjiReadings, explain };
 })(window);

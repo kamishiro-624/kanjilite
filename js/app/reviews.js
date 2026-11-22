@@ -61,6 +61,7 @@
       items,
       persist: true,
       progress,
+      pick: settings.reviewMix ? Interleave.pick : undefined, // switch between radicals, kanji and words instead of a plain shuffle
       quitMessage: 'Quit for now? Your progress is saved and you can pick up right where you left off.',
       onFinish: (st) => reviewSummary(st, all.length - chosen.length),
     });

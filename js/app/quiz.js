@@ -89,7 +89,8 @@
       } else {
         let candidates = st.pool;
         if (candidates.length > 1 && prev) candidates = candidates.filter((i) => i !== prev.item);
-        item = rand(candidates);
+        // opts.pick: interleaving (a different kind of item next, related items close together); otherwise a plain shuffle.
+        item = (opts.pick && opts.pick(candidates, prev ? prev.item : null, st.pool)) || rand(candidates);
       }
       st.cur = { item, kind: pickKind(item) };
       st.undo = null;
@@ -121,8 +122,10 @@
       const stage = item.assignment.data.srs_stage || 0;
       const showLevel = settings.showLevel;
       const showStage = settings.showStage && !practice && stage > 0;
+      const warm = !!item.warmFor; // a known item asked to link up with the new one it belongs to
       const cardHTML = `<div class="qcard t-${typeClass(s.object)}">
-            ${showLevel || showStage ? `<div class="qmeta">
+            ${showLevel || showStage || warm ? `<div class="qmeta">
+              ${warm ? '<span class="qpill qwarm" title="You already know this. It is part of something new in this lesson.">Connects to a new item</span>' : ''}
               ${showLevel ? `<span class="qpill qlevel">Level ${s.data.level}</span>` : ''}
               ${showStage ? `<span class="qpill qstage" title="Current SRS stage">${esc(STAGES[stage])}</span>` : ''}
             </div>` : ''}

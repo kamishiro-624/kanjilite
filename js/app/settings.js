@@ -64,6 +64,10 @@
         <section class="setcard"><h3>Lessons</h3>
           <div class="field"><label for="s-batch">Lessons per batch</label>${UI.selectHTML('s-batch', nums([3, 5, 7, 10]), settings.lessonBatch)}
             <span class="muted">How many new items you study before each quiz.</span></div>
+          <div class="field"><label for="s-lorder">Lesson order</label>${UI.selectHTML('s-lorder', [{ value: 'mixed', label: 'Interleaved (recommended)' }, { value: 'type', label: 'By type (WaniKani’s order)' }], settings.lessonOrder)}
+            <span class="muted">Interleaved mixes radicals, kanji and words in every batch and puts items that share a kanji or radical close together, and the quiz switches between kinds. By type studies the next few items in WaniKani’s order, usually all of one kind.</span></div>
+          ${UI.switchHTML('s-lwarm', settings.lessonWarmup, 'Quiz known parts alongside new items', 'The lesson quiz also asks a few things you already know that the new items are built from (a word’s kanji, a kanji’s radicals), just before the new item. It is practice only: nothing about them is sent to WaniKani.')}
+          ${UI.switchHTML('s-rmix', settings.reviewMix, 'Switch between radicals, kanji and words in reviews', 'Reviews avoid asking the same kind of item twice in a row when they can, and put an item right after a part of it. Off is a plain shuffle.')}
         </section>
         <section class="setcard"><h3>Extra practice</h3>
           <div class="field"><label for="s-psize">Items per practice</label>
@@ -157,6 +161,9 @@
     $('#s-flash-bad').onclick = () => KL.screenFlash(false);
     syncFlashBox();
     bindSel('s-batch', (v) => localStorage.setItem('kl_lesson_batch', String(v)));
+    bindSel('s-lorder', (v) => localStorage.setItem('kl_lesson_order', v === 'type' ? 'type' : 'mixed'));
+    $('#s-lwarm').onchange = (e) => localStorage.setItem('kl_lesson_warmup', e.target.checked ? '1' : '0');
+    $('#s-rmix').onchange = (e) => localStorage.setItem('kl_review_mix', e.target.checked ? '1' : '0');
     bindSel('s-first', (v) => localStorage.setItem('kl_first', v));
     bindSel('s-delay', (v) => localStorage.setItem('kl_wrong_delay', String(v)));
     UI.bindStepper($('#s-size').closest('[data-stepper]'), setSessionSize);

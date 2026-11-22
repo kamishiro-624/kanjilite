@@ -27,6 +27,9 @@
   const getNum = (k, d) => { const v = localStorage.getItem(k); return v === null ? d : Number(v); };
   const settings = {
     get lessonBatch() { return getNum('kl_lesson_batch', 5); },
+    get lessonOrder() { return localStorage.getItem('kl_lesson_order') === 'type' ? 'type' : 'mixed'; }, // mixed (interleaved) | type (WaniKani's order)
+    get lessonWarmup() { return localStorage.getItem('kl_lesson_warmup') !== '0'; }, // known, connected items are asked in the lesson quiz
+    get reviewMix() { return localStorage.getItem('kl_review_mix') !== '0'; }, // reviews switch kinds of item instead of a plain shuffle
     get sessionSize() { return getNum('kl_session_size', 100); }, // 0 = everything
     get backToBack() { return localStorage.getItem('kl_b2b') === '1'; },
     get firstQ() { return localStorage.getItem('kl_first') || 'random'; }, // random | meaning | reading

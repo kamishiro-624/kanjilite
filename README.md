@@ -20,14 +20,19 @@ A small, unofficial client for [WaniKani](https://www.wanikani.com).
   - **Never blocks you**: a warning can be dismissed for the day (it comes back if it gets worse). If reviews are badly piled up, opening Lessons asks first, and so does starting another batch once the reviews already scheduled leave no room for more; *Start anyway* always works. Today's lesson allowance is the plan's daily goal, held lower only when the scheduled reviews leave less room, and never below what you have already done.
   - **Tied to your plan**: *Today's plan* shows the safe lesson amount (the plan's number, eased or paused while reviews are piled up). The Plan screen shows a one-line sustainability check of the busiest weeks against your limit, a **Use <date>** link when the plan is too heavy (the earliest date that keeps the busiest weeks under your limit, so the same goal with lighter days), and a prompt before saving a plan that is much heavier than you manage. The off-track banner no longer tells you to sprint while a backlog exists.
   - Switch it off, set your own limit or turn off the lesson prompt in Settings, Alerts.
-- **Reviews**: meaning and reading questions, romaji typed as you go turns into hiragana, close-match typo tolerance, your own synonyms, blacklist and whitelist answers, on'yomi/kun'yomi hints, mnemonics after every answer, and "Wrap up".
+- **Reviews**: meaning and reading questions, a mix of radicals, kanji and words (the next card avoids the kind you just had when it can, and an item follows a part of itself; a setting turns this off for a plain shuffle), romaji typed as you go turns into hiragana, close-match typo tolerance, your own synonyms, blacklist and whitelist answers, on'yomi/kun'yomi hints, mnemonics after every answer, and "Wrap up".
   - **Undo answer** (button or Ctrl/Cmd+Z) takes back the answer you just submitted, right or wrong, until you press Next.
   - **Reading and meaning back to back**: after a correct answer, the same item's other question comes next. Optionally always ask meaning first or reading first.
   - **Item level** shown on every review card (can be switched off).
   - **SRS stage** (Apprentice IV, Guru II, …) shown on the review card, and a small toast after each answer with the stage the item moved to (arrow up or down). It appears after a wrong answer right away and, for a correct one, once both of the item's questions are done. Both can be switched off in Settings, Study, Review cards.
   - **Custom session length**: any number, set on the dashboard (right under the Reviews and Lessons tiles) or in Settings, Study (0 means everything due).
   - **Saves as you go**: each finished item is sent to WaniKani as soon as you move to the next card, and half-finished items and your place in the session are saved after every answer. Close the tab, come back, and Reviews resumes where you stopped.
-- **Lessons**: batches (3 to 10 items) with meanings, readings, mnemonics, example sentences and components, followed by a quiz. Items are started on WaniKani when the quiz is finished.
+- **Lessons**: batches (3 to 10 items) with meanings, readings, mnemonics, example sentences and components, followed by a quiz. Items are started on WaniKani when the quiz is finished. They are **interleaved** by default, after [Tofugu's article on the method](https://www.tofugu.com/japanese/interleaving-japanese/): radicals, kanji and vocabulary go into one pile instead of being studied one kind at a time, and items that can be connected are kept close together.
+  - **Mixed batches**: each batch takes a share of every kind that is unlocked (a batch of 5 is at most 2 of one kind when all three are there), drawn only from the front of the queue (never more than one level ahead of the first item), so nothing that unlocks the next level waits long. Among the candidates, items connected to what is already chosen come first: two words written with the same kanji (正義, 正解), two kanji built from the same radical, two radicals that make the same kanji. If only one kind is unlocked (a new level's radicals, say) the batch is simply that kind, and says so.
+  - **Teaching order**: the kinds alternate (radical, word, kanji, …) and related items sit a card or two apart rather than in a block. The first card says what is in the batch and how many items are connected; each card has a **Connects to this batch** row (tap a chip to jump to that item, with the shared kanji or radical named) and **You already know these**: words you have started that use the same kanji, or kanji that use the same radical, with their SRS stage. That is the 義 → 正義 moment from the article, made on purpose.
+  - **How the reading is built**: a vocabulary lesson (and the detail view) takes the word's reading apart, kanji by kanji: 正義 せいぎ is 正 せい (on'yomi) + 義 ぎ (on'yomi). It marks a kanji reading its own lesson doesn't teach (*new*, like 食 た in 食べる), a voiced sound (*voiced*: 手紙 てがみ, from かみ), a shortened one (*っ*: 学校 がっこう), keeps okurigana as kana, and says so plainly when a word is read as a whole and can't be built from its kanji (大人 おとな).
+  - **Quiz with warm-ups**: the lesson quiz never asks two items of the same kind in a row if it can avoid it, and puts a word right after the kanji it is made of. A few things you already know that the new items are built from (a word's kanji, a kanji's radicals; weakest first, about one per three new items) are asked just before the new item, marked *Connects to a new item*. They are practice like the rest of the quiz: nothing about them is sent to WaniKani, and a miss goes into your recent mistakes.
+  - **Settings, Study, Lessons**: *Lesson order* (Interleaved, or By type, which is the old way: the next items in WaniKani's order), *Quiz known parts alongside new items*, and *Switch between radicals, kanji and words in reviews*. These are kept on this device (not synced), so existing sync setups need no changes.
 - **Level browser**: every radical, kanji and vocabulary item of any level, colored by SRS stage, with a detail view for each. Each kanji shows its progress toward Guru I (0/5 to 4/5), then a check mark once it has passed it.
 - **Pitch accent diagrams** in the detail view: a vocabulary item shows one diagram per reading, and a kanji shows the diagrams of a few words that use it (high and low dots, with a hollow dot for the particle that follows, and the name of the pattern). WaniKani's API has no pitch data, so the accent numbers come from the [Kanjium](https://github.com/mifunetoshiro/kanjium) list, which is downloaded the first time a diagram is needed and then kept in the browser.
 - **Audio** in the detail view (search, lessons and the review feedback card): vocabulary plays WaniKani's recordings by native-speaker voice actors, one button per reading, with a random voice each time. WaniKani has no recordings of kanji on their own, so a kanji offers recordings of up to four words that use it, preferring the one-kanji word and words with the reading you are learning. Nothing is computer generated. Settings, Study, Review cards has **Play audio after a correct answer**, off by default; it plays vocabulary only (not kanji), in reviews only (not the lesson quiz).
@@ -77,6 +82,8 @@ index.html            App shell
 sw.js                 Service worker: shows review notifications and focuses the app when one is tapped
 manifest.webmanifest  Web app manifest, so the site can be installed as an app (Chrome, ChromeOS, Edge, Android)
 icons/                App icons (also used as the notification icon and badge)
+tests/
+  interleave.test.js  Node tests for the interleaving logic and the reading breakdown (no dependencies)
 css/
   style.css           Styles, light and dark
 js/
@@ -106,7 +113,8 @@ js/
     stats.js          Level history, review statistics, review recording (per-day totals), pace and estimate maths
   logic/
     check.js          Answer checking (meanings with typo tolerance, readings)
-    readings.js       Which vocabulary is read differently from its kanji (regular, new reading, dakuten-changed or completely different)
+    readings.js       Which vocabulary is read differently from its kanji (regular, new reading, dakuten-changed or completely different), and the kanji-by-kanji breakdown of a word's reading
+    interleave.js     Interleaving: mixed lesson batches, teaching order, connections, quiz warm-ups and next-card choice
     practice.js       Which items each extra-practice set holds, and the mistake log
     pitch.js          Pitch accent: mora splitting, diagram drawing, accent lookup (Kanjium)
     search.js         Matching subjects by meaning, reading or characters; WaniKani and Jisho links
@@ -129,7 +137,11 @@ js/
     mock.js           Sample data for every dashboard widget (customize mode and the detail preview)
 ```
 
-Scripts load in this order (see `index.html`): `kana`, `check`, `search`, `pitch`, `api`, `store`, `stats`, `plan`, `guard`, `layout`, `ui`, `charts`, `heatmap`, `dashboard`, `guardview`, `statsview`, `searchview`, `pitchview`, `audio`, `notify`, `planview`, `app`.
+Scripts load in this order (see `index.html`): `kana`, `check`, `search`, `pitch`, `api`, `store`, `stats`, `readings`, `interleave`, `practice`, `plan`, `guard`, `layout`, `ui`, `charts`, `heatmap`, `dashboard`, `guardview`, `statsview`, `searchview`, `pitchview`, `audio`, `notify`, `planview`, `app`.
+
+## Tests
+
+The logic behind interleaving (`js/logic/interleave.js`) and the reading breakdown (`Readings.explain`) is plain functions with no browser needed: run `node tests/interleave.test.js` from the repo root.
 
 ## Notes and limits
 

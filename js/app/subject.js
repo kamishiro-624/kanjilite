@@ -125,6 +125,9 @@
       h += '</section>';
     }
 
+    // A word's reading taken apart, kanji by kanji (only where its kanji are at hand: the lesson and the detail view).
+    if (s.object === 'vocabulary' && related && window.Readings) h += readingBreakdown(s, related);
+
     h += `<section class="mat"><h3>Your synonyms and notes</h3><div class="mat-box" data-mat="${s.id}">${matHTML(s)}</div></section>`;
 
     // Native-speaker audio: a word's own recording, or recordings of words that use the kanji.
@@ -177,6 +180,36 @@
       if (txt) h += `<p class="muted next-review">${esc(txt)}</p>`;
     }
     return h;
+  }
+
+  /** "How the reading is built": 正義 せいぎ -> 正 せい (on'yomi) + 義 ぎ (on'yomi), with a note when a kanji is read in a
+      way its lesson didn't teach, or the sound changes (rendaku, small っ), or the word is read as a whole (大人 おとな). */
+  function readingBreakdown(s, related) {
+    const byChar = {};
+    (s.data.component_subject_ids || []).forEach((id) => { const k = related.get(id); if (k && k.object === 'kanji' && k.data.characters) byChar[k.data.characters] = k; });
+    const ex = Readings.explain(s, byChar);
+    if (!ex) return '';
+    const kindName = { onyomi: 'on’yomi', kunyomi: 'kun’yomi' };
+    const notes = [];
+    let body;
+    if (!ex.parts) {
+      body = `<p class="rwhole"><span class="rwj">${esc(s.data.characters)}</span> → <span class="rwj">${esc(ex.reading)}</span></p>`;
+      notes.push('This word is read as a whole. Its reading cannot be built from the readings of its kanji, so learn it as it is.');
+    } else {
+      body = `<div class="rparts">${ex.parts.map((p) => {
+        const tag = p.kind === 'kana' ? 'kana' : kindName[p.type] || '';
+        const flags = [];
+        if (p.kind === 'kanji' && !p.taught) flags.push('new');
+        if (p.change === 'voiced') flags.push('voiced');
+        if (p.change === 'small-tsu') flags.push('っ');
+        return `<span class="rpart${p.kind === 'kana' ? ' rk' : ''}${p.kind === 'kanji' && !p.taught ? ' rnew' : ''}"><span class="rc">${esc(p.text)}</span><span class="rr">${esc(p.kana)}</span><span class="rt">${esc(tag)}${flags.length ? ' · ' + esc(flags.join(', ')) : ''}</span></span>`;
+      }).join('<span class="rplus" aria-hidden="true">+</span>')}</div>`;
+      if (ex.parts.some((p) => p.kind === 'kanji' && !p.taught)) notes.push('“new” marks a reading of the kanji that its own lesson doesn’t teach. You meet it here first.');
+      if (ex.parts.some((p) => p.change === 'voiced')) notes.push('“voiced” is a sound change: the kanji’s first sound gets a dakuten (か → が) when it follows another kanji.');
+      if (ex.parts.some((p) => p.change === 'small-tsu')) notes.push('“っ” means the kanji’s last sound shortens before a hard sound (がく → がっ).');
+    }
+    if ((s.data.readings || []).length > 1) notes.push('This word has more than one reading. This one is the first listed.');
+    return `<section class="rbreak"><h3>How the reading is built</h3>${body}${notes.map((n) => `<p class="muted rnote">${esc(n)}</p>`).join('')}</section>`;
   }
 
   /** Your own synonyms and notes for one subject (stored on WaniKani as its study material). */
@@ -266,5 +299,5 @@
     matSave(id, patch, 'Notes saved.');
   }
 
-  Object.assign(KL, { STAGES, TYPE_LABEL, TYPE_ORDER, externalLinks, glyph, glyphClass, hero, nextStage, renderInfo, tile, typeClass });
+  Object.assign(KL, { STAGES, TYPE_LABEL, TYPE_ORDER, externalLinks, glyph, glyphClass, hero, nextStage, primaryMeaning, renderInfo, tile, typeClass });
 })(window.KL);
