@@ -77,7 +77,7 @@
     function mixNote() {
       const kinds = ['radical', 'kanji', 'vocabulary'].filter((t) => mix[t]).length;
       if (!mixed) return `<p class="muted lmix">${esc(Interleave.describeMix(mix))}, in WaniKani’s order.</p>`;
-      const ahead = fromCurrent ? ` ${fromCurrent === 1 ? '1 is' : fromCurrent + ' are'} from level ${curLevel}, your current level, so it keeps moving while older lessons are still waiting.` : '';
+      const ahead = fromCurrent ? ` ${fromCurrent === 1 ? '1 is' : fromCurrent + ' are'} from level ${curLevel}, your current level, so it keeps moving, at the pace of your backlog, while older lessons are still waiting.` : '';
       const link = pairs ? ` ${pairs === batch.length ? 'They are' : pairs + ' of them are'} connected by a shared kanji or radical, so look for the link.` : '';
       return `<div class="lmix"><strong>${esc(Interleave.describeMix(mix))}</strong>
         <span class="muted">${kinds > 1 ? 'Mixed on purpose: switching between radicals, kanji and words keeps you thinking, and it is what makes them stick.' : 'Only one kind is unlocked right now, so this batch is not mixed.'}${ahead}${link}</span></div>`;
@@ -150,6 +150,7 @@
       const quizItems = Interleave.quizOrder(batch.map((i) => makeItem(i.assignment, i.subject)), warm);
       runQuiz({
         items: quizItems,
+        poolSize: quizItems.length,
         pick: mixed ? Interleave.pick : undefined, // a different kind of item next, related ones close together
         practice: true,
         quitMessage: 'Quit the quiz? These lessons will not be started.',

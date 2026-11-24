@@ -29,7 +29,9 @@
       cur: null, phase: 'ask', lastCorrect: false, undo: null, uncommitted: null, lockUntil: 0,
       refused0: api.refused,
     };
-    const BATCH = 10;
+    // How many items are in play at once. A lesson quiz holds all of its items (a batch plus its warm-ups), so a
+    // warm-up is never waiting out of sight in the queue while the new item it leads into is already being asked.
+    const BATCH = Math.max(10, opts.poolSize | 0);
     const doneN = () => st.doneBase + st.done.length;
 
     // A finished item is sent to WaniKani as soon as you move on to the next card

@@ -96,21 +96,65 @@ const backlogQueue = () => [].concat(
   Array.from({ length: 5 }, () => item(subj('radical', 5))),
   Array.from({ length: 5 }, () => item(subj('kanji', 5))));
 
-test('backlog: the current level\'s radicals and kanji still appear, though level 4 has far more lessons waiting', () => {
-  const q = backlogQueue();
+test('backlog: the current level moves in proportion to its share of the work, so it cannot outrun the backlog', () => {
+  const q = backlogQueue(); // 64 lessons waiting from level 4, 10 radicals and kanji on level 5
   [3, 5, 10].forEach((n) => {
     const r = I.composeBatch(q, n, { mode: 'mixed', currentLevel: 5 });
     const cur = r.batch.filter((x) => x.subject.data.level === 5 && I.typeKey(x.subject) !== 'vocabulary');
     assert.equal(r.batch.length, n);
-    assert.equal(cur.length, Math.ceil(n / 2), 'n=' + n + ' ' + cur.length);
+    assert.ok(cur.length <= Math.ceil(n * 10 / 74), 'n=' + n + ' took ' + cur.length + ' from the current level');
     assert.equal(r.fromCurrent, cur.length);
     assert.equal(r.batch.length + r.rest.length, q.length);
     assert.ok(r.batch.some((x) => x.subject.data.level === 4), 'the backlog is still worked off');
   });
+  // The share never goes past half a batch.
+  const small = [].concat(Array.from({ length: 2 }, () => item(subj('vocabulary', 4))), Array.from({ length: 8 }, () => item(subj('kanji', 5))));
+  for (let t = 0; t < 5; t++) assert.ok(I.composeBatch(small.slice(t % 2), 6, { mode: 'mixed', currentLevel: 5 }).fromCurrent <= 3);
+});
+
+// Do the lessons batch by batch, as someone who always takes the next batch would.
+function drain(q, n, opts) {
+  const log = [];
+  let guard = 0;
+  while (q.length && guard++ < 500) {
+    const hard = (x) => x.subject.data.level === 5 && I.typeKey(x.subject) !== 'vocabulary';
+    const old = q.filter((x) => x.subject.data.level === 4).length;
+    const hardBefore = q.filter(hard).length;
+    q = I.composeBatch(q, n, opts).rest;
+    log.push({ hard: q.filter(hard).length, old: q.filter((x) => x.subject.data.level === 4).length, hardBefore, oldBefore: old });
+  }
+  return log;
+}
+
+test('backlog: the level and the backlog run out at about the same time, for any batch size', () => {
+  [3, 5, 10].forEach((n) => {
+    const log = drain(backlogQueue(), n, { mode: 'mixed', currentLevel: 5 });
+    const levelDone = log.findIndex((x) => x.hard === 0);
+    assert.ok(levelDone >= 0, 'n=' + n + ': the level does get its lessons');
+    const left = log[levelDone].old;
+    assert.ok(left <= 0.2 * 64, 'n=' + n + ': level done with ' + left + ' of the 64 backlog lessons left');
+    // It also moves from the start: the level is never frozen for a long stretch.
+    let still = 0, worst = 0;
+    log.forEach((x, i) => { if (i && x.hard === log[i - 1].hard && x.hard > 0) { still++; worst = Math.max(worst, still); } else still = 0; });
+    assert.ok(worst <= 6, 'n=' + n + ': the level stood still for ' + worst + ' batches in a row');
+  });
+});
+
+test('backlog: a huge backlog slows the level instead of letting it race ahead, but never freezes it', () => {
+  const big = () => [].concat(Array.from({ length: 150 }, () => item(subj('vocabulary', 4))), Array.from({ length: 6 }, () => item(subj('kanji', 5))));
+  let q = big(), batches = 0, fromCur = 0;
+  while (q.some((x) => x.subject.data.level === 5) && batches < 100) {
+    const r = I.composeBatch(q, 5, { mode: 'mixed', currentLevel: 5 });
+    fromCur += r.fromCurrent; q = r.rest; batches++;
+  }
+  assert.ok(q.some((x) => x.subject.data.level === 5) === false, 'the level does finish');
+  assert.ok(batches >= 20, 'with 150 lessons waiting the level took ' + batches + ' batches (taking half of each would be 2)');
+  assert.ok(q.length <= 0.25 * 150, 'the backlog is nearly gone when the level is done: ' + q.length + ' of 150 left');
 });
 
 test('backlog: both radicals and kanji of the current level are offered', () => {
-  const r = I.composeBatch(backlogQueue(), 6, { mode: 'mixed', currentLevel: 5 });
+  const q = [].concat(Array.from({ length: 8 }, () => item(subj('vocabulary', 4))), Array.from({ length: 5 }, () => item(subj('radical', 5))), Array.from({ length: 5 }, () => item(subj('kanji', 5))));
+  const r = I.composeBatch(q, 6, { mode: 'mixed', currentLevel: 5 });
   const cur = r.batch.filter((x) => x.subject.data.level === 5);
   assert.ok(cur.some((x) => x.subject.object === 'radical') && cur.some((x) => x.subject.object === 'kanji'));
 });
@@ -188,6 +232,60 @@ test('pick: switches kind, puts a word after its kanji, and holds a new item unt
   const newWord = item(v);
   assert.equal(I.pick([newWord, warm], item(subj('radical', 1)), [newWord, warm], half), warm);
   assert.equal(I.pick([newWord], null, null, half), newWord);
+});
+
+test('pick: a new item never beats its warm-up, however well it would score', () => {
+  // The new word follows a different kind than the last answer, is connected to it and built from it (all the bonuses).
+  const k = subj('kanji', 1), v = subj('vocabulary', 2, { component_subject_ids: [k.id] }), rad = subj('radical', 1);
+  k.data.component_subject_ids = [rad.id];
+  const warm = Object.assign(item(k), { warmFor: [v.id] });
+  const newWord = item(v), prev = item(rad), other = item(subj('radical', 3));
+  const pool = [newWord, warm, other];
+  for (let t = 0; t < 200; t++) {
+    const got = I.pick([newWord, warm, other], prev, pool);
+    assert.notEqual(got, newWord);
+  }
+  // Even when the warm-up is the only other thing left and is not a candidate this turn (it was just asked and
+  // answered wrong), the new item waits and the warm-up comes back.
+  assert.equal(I.pick([newWord], warm, [newWord, warm]), warm);
+  // Once the warm-up is finished (no longer in the pool) the new item is free.
+  assert.equal(I.pick([newWord, other], prev, [newWord, other], () => 0.5), newWord);
+});
+
+test('quiz order end to end: simulating the engine, every warm-up is asked before the item it leads into', () => {
+  for (let run = 0; run < 100; run++) {
+    const batch = [];
+    const warm = [];
+    for (let i = 0; i < 8; i++) { // 8 new words, each written with one of 8 known kanji
+      const kk = subj('kanji', 1);
+      const w = subj('vocabulary', 2, { component_subject_ids: [kk.id] });
+      batch.push(item(w));
+      if (i < 3) warm.push(Object.assign(item(kk), { warmFor: [w.id], forIds: [w.id] }));
+    }
+    batch.push(item(subj('radical', 2)), item(subj('kanji', 2)));
+    const items = I.quizOrder(batch, warm);
+    const BATCH = Math.max(10, items.length);
+    const queue = items.slice(), pool = [], asked = [];
+    let prev = null;
+    while (pool.length || queue.length) {
+      while (pool.length < BATCH && queue.length) pool.push(queue.shift());
+      let cands = pool;
+      if (cands.length > 1 && prev) cands = cands.filter((x) => x !== prev);
+      const cur = I.pick(cands, prev, pool) || cands[0];
+      asked.push(cur);
+      // The first time a warm-up is shown it is answered wrong now and then (it stays in play).
+      if (cur.warmFor && !cur.missed && Math.random() < 0.4) cur.missed = true;
+      else pool.splice(pool.indexOf(cur), 1);
+      prev = cur;
+    }
+    warm.forEach((w) => {
+      const lastWarm = asked.lastIndexOf(w);
+      w.warmFor.forEach((id) => {
+        const firstNew = asked.findIndex((x) => x.subject && x.subject.id === id);
+        assert.ok(lastWarm < firstNew, 'a warm-up (every try of it) must come before the item it leads into');
+      });
+    });
+  }
 });
 
 test('describeMix', () => {

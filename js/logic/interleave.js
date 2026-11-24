@@ -64,7 +64,9 @@
    * opts.currentLevel (the learner's level) switches on backlog handling, as WaniKani does it: while lessons from an
    * earlier level are still waiting, the current level's own radicals and kanji are not stuck behind them. Up to half
    * of every batch (rounded up) is taken from the current level's radicals and kanji, so the level keeps moving, and
-   * the rest comes from the backlog by the rules above (so old vocabulary and old kanji are still worked off).
+   * the rest comes from the backlog by the rules above (so old vocabulary and old kanji are still worked off). The
+   * current level's part is in proportion to its share of the work (its radicals and kanji against the whole backlog),
+   * at most half, so the level cannot run ahead of the backlog.
    * Without a backlog, or without currentLevel, nothing changes.
    *
    * Returns { batch, rest, mix: { radical, kanji, vocabulary }, pairs, fromCurrent } where pairs is how many items in
@@ -115,16 +117,34 @@
 
     let fromCurrent = 0;
     if (reserve.length) {
-      const quota = Math.min(Math.ceil(n / 2), reserve.length);
+      // The current level's share of the batch is its share of the work: its radicals and kanji against everything
+      // waiting from earlier levels. Half of every batch (as WaniKani does) would level you up faster than the backlog
+      // can be cleared, since only the kanji gate a level while the backlog is mostly vocabulary. Sharing in proportion
+      // makes the level and the backlog finish together. The share is rarely a whole number, so the fraction is settled
+      // batch by batch with a fixed low-discrepancy sequence keyed on how many lessons are left (it changes every batch,
+      // so nothing needs saving): over several batches the average comes out right, and the level never stands still
+      // for long. Never more than half a batch.
+      const old = queue.filter((x) => level(x.subject) < cur).length;
+      const share = n * reserve.length / (reserve.length + old);
+      const dither = (queue.length * 0.6180339887498949) % 1;
+      const whole = Math.floor(share);
+      const want = whole + (share - whole > dither ? 1 : 0);
+      const quota = Math.min(reserve.length, Math.ceil(n / 2), want);
       const rk = ['radical', 'kanji'].filter((t) => reserve.some((x) => typeKey(x.subject) === t));
       grow(reserve, quota, Math.ceil(quota / rk.length));
       fromCurrent = chosen.length;
     } else {
       add(windowItems[0]);
     }
-    const kinds = TYPES.filter((t) => windowItems.some((x) => typeKey(x.subject) === t) || count[t]);
-    grow(windowItems, n, kinds.length > 1 ? Math.ceil(n / kinds.length) : n);
-    // Only items more than a level ahead are left: the batch is still full, in queue order.
+    // With a backlog, the current level's radicals and kanji come in only through their share above, not on their own
+    // merits (they would otherwise be chosen again here and the level would run ahead of the backlog).
+    const held = new Set(reserve);
+    const pool = held.size ? windowItems.filter((x) => !held.has(x)) : windowItems;
+    const kinds = TYPES.filter((t) => pool.some((x) => typeKey(x.subject) === t) || count[t]);
+    grow(pool, n, kinds.length > 1 ? Math.ceil(n / kinds.length) : n);
+    // Only items more than a level ahead are left (or, with a backlog, only the held-back ones): the batch is still
+    // full, in queue order, the backlog's own lessons first.
+    for (let i = 0; i < queue.length && chosen.length < n; i++) if (!taken.has(queue[i]) && !held.has(queue[i])) add(queue[i]);
     for (let i = 0; i < queue.length && chosen.length < n; i++) if (!taken.has(queue[i])) add(queue[i]);
     return finish(queue, order(chosen), fromCurrent);
   }
@@ -237,23 +257,36 @@
 
   /**
    * Which of the candidate quiz items to ask next, given the one just answered (prev, or null). Prefers a different
-   * kind of item, then a connected one, and a word or kanji right after the part it is made of; a new item waits
-   * while a warm-up for it has not been asked. A little randomness keeps it from being predictable.
-   * Items may carry `warmFor` (ids of the lesson items a warm-up leads into). pool: everything in play.
+   * kind of item, then a connected one, and a word or kanji right after the part it is made of. A little randomness
+   * keeps it from being predictable.
+   *
+   * A new item never comes before its warm-up: items may carry `warmFor` (ids of the lesson items a warm-up leads
+   * into), and while a warm-up is still in `pool` (everything not finished, so it must include the items that are not
+   * candidates yet) the items it leads into are not offered, however well they would score otherwise. Only when
+   * nothing else is left is the rule given up, and then the warm-up itself comes back if it was the one just asked
+   * (a wrong answer leaves it in play), rather than the new item.
    */
   function pick(candidates, prev, pool, rnd) {
     const r = rnd || Math.random;
-    if (candidates.length <= 1) return candidates[0];
+    if (candidates.length <= 1 && !(prev && prev.warmFor)) return candidates[0];
     const waiting = (pool || candidates).filter((x) => x.warmFor && x.warmFor.length);
-    let best = candidates[0], bs = -Infinity;
-    candidates.forEach((c) => {
+    const holds = (w, c) => w !== c && w.warmFor.includes(c.subject.id);
+    const blocked = (c) => waiting.some((w) => holds(w, c));
+    let open = candidates.filter((c) => !blocked(c));
+    if (!open.length) {
+      // Everything left is waiting on a warm-up. If that warm-up is the one just asked (it was answered wrong and is
+      // still in play), ask it again now instead of letting the new item jump ahead of it.
+      if (prev && waiting.includes(prev) && candidates.some((c) => holds(prev, c))) return prev;
+      open = candidates;
+    }
+    let best = open[0], bs = -Infinity;
+    open.forEach((c) => {
       let s = r() * 0.9;
       if (prev) {
         if (typeKey(c.subject) !== typeKey(prev.subject)) s += 2;
         if (connected(c.subject, prev.subject)) s += 1.2;
         if (isPartOf(prev.subject, c.subject)) s += 1.5; // the part, then what it builds
       }
-      if (waiting.some((w) => w !== c && w.warmFor.includes(c.subject.id))) s -= 2.5; // its warm-up comes first
       if (s > bs) { bs = s; best = c; }
     });
     return best;
