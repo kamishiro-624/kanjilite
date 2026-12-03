@@ -159,7 +159,12 @@
     }
 
     if (related) {
-      const parts = (d.component_subject_ids || []).map((id) => related.get(id)).filter(Boolean);
+      let parts = (d.component_subject_ids || []).map((id) => related.get(id)).filter(Boolean);
+      // WaniKani lists a word's kanji in no particular order; show them as they are written (正義: 正 then 義).
+      if (s.object === 'vocabulary' && d.characters) {
+        const at = (p) => { const i = Array.from(d.characters).indexOf(p.data && p.data.characters); return i < 0 ? 1e6 : i; };
+        parts = parts.map((p, i) => ({ p, i })).sort((x, y) => at(x.p) - at(y.p) || x.i - y.i).map((x) => x.p);
+      }
       if (parts.length) {
         const title = s.object === 'vocabulary' ? 'Kanji in this word' : 'Made of these radicals';
         h += `<section><h3>${title}</h3><div class="tiles">${parts.map((p) => tile(p)).join('')}</div></section>`;
@@ -183,33 +188,38 @@
   }
 
   /** "How the reading is built": 正義 せいぎ -> 正 せい (on'yomi) + 義 ぎ (on'yomi), with a note when a kanji is read in a
-      way its lesson didn't teach, or the sound changes (rendaku, small っ), or the word is read as a whole (大人 おとな). */
+      way its lesson didn't teach, or the sound changes (rendaku, small っ), or the word is read as a whole (大人 おとな).
+      A word with several readings gets one breakdown for each. */
   function readingBreakdown(s, related) {
     const byChar = {};
     (s.data.component_subject_ids || []).forEach((id) => { const k = related.get(id); if (k && k.object === 'kanji' && k.data.characters) byChar[k.data.characters] = k; });
-    const ex = Readings.explain(s, byChar);
-    if (!ex) return '';
+    const list = Readings.explainAll(s, byChar);
+    if (!list || !list.length) return '';
     const kindName = { onyomi: 'on’yomi', kunyomi: 'kun’yomi' };
-    const notes = [];
-    let body;
-    if (!ex.parts) {
-      body = `<p class="rwhole"><span class="rwj">${esc(s.data.characters)}</span> → <span class="rwj">${esc(ex.reading)}</span></p>`;
-      notes.push('This word is read as a whole. Its reading cannot be built from the readings of its kanji, so learn it as it is.');
-    } else {
-      body = `<div class="rparts">${ex.parts.map((p) => {
-        const tag = p.kind === 'kana' ? 'kana' : kindName[p.type] || '';
-        const flags = [];
-        if (p.kind === 'kanji' && !p.taught) flags.push('new');
-        if (p.change === 'voiced') flags.push('voiced');
-        if (p.change === 'small-tsu') flags.push('っ');
-        return `<span class="rpart${p.kind === 'kana' ? ' rk' : ''}${p.kind === 'kanji' && !p.taught ? ' rnew' : ''}"><span class="rc">${esc(p.text)}</span><span class="rr">${esc(p.kana)}</span><span class="rt">${esc(tag)}${flags.length ? ' · ' + esc(flags.join(', ')) : ''}</span></span>`;
-      }).join('<span class="rplus" aria-hidden="true">+</span>')}</div>`;
-      if (ex.parts.some((p) => p.kind === 'kanji' && !p.taught)) notes.push('“new” marks a reading of the kanji that its own lesson doesn’t teach. You meet it here first.');
-      if (ex.parts.some((p) => p.change === 'voiced')) notes.push('“voiced” is a sound change: the kanji’s first sound gets a dakuten (か → が) when it follows another kanji.');
-      if (ex.parts.some((p) => p.change === 'small-tsu')) notes.push('“っ” means the kanji’s last sound shortens before a hard sound (がく → がっ).');
-    }
-    if ((s.data.readings || []).length > 1) notes.push('This word has more than one reading. This one is the first listed.');
-    return `<section class="rbreak"><h3>How the reading is built</h3>${body}${notes.map((n) => `<p class="muted rnote">${esc(n)}</p>`).join('')}</section>`;
+    const many = list.length > 1;
+    const notes = new Set();
+    const blocks = list.map((ex) => {
+      let body;
+      if (!ex.parts) {
+        body = `<p class="rwhole"><span class="rwj">${esc(s.data.characters)}</span> → <span class="rwj">${esc(ex.reading)}</span></p>`;
+        notes.add('A word read as a whole has a reading that cannot be built from the readings of its kanji, so learn it as it is.');
+      } else {
+        body = `<div class="rparts">${ex.parts.map((p) => {
+          const tag = p.kind === 'kana' ? 'kana' : kindName[p.type] || '';
+          const ch = p.changes || (p.change ? [p.change] : []);
+          const flags = [];
+          if (p.kind === 'kanji' && !p.taught) flags.push('new');
+          if (ch.includes('voiced')) flags.push('voiced');
+          if (ch.includes('small-tsu')) flags.push('っ');
+          return `<span class="rpart${p.kind === 'kana' ? ' rk' : ''}${p.kind === 'kanji' && !p.taught ? ' rnew' : ''}"><span class="rc">${esc(p.text)}</span><span class="rr">${esc(p.kana)}</span><span class="rt">${esc(tag)}${flags.length ? ' · ' + esc(flags.join(', ')) : ''}</span></span>`;
+        }).join('<span class="rplus" aria-hidden="true">+</span>')}</div>`;
+        if (ex.parts.some((p) => p.kind === 'kanji' && !p.taught)) notes.add('“new” marks a reading of the kanji that its own lesson doesn’t teach. You meet it here first.');
+        if (ex.parts.some((p) => (p.changes || []).includes('voiced'))) notes.add('“voiced” is a sound change: the kanji’s first sound gets a dakuten (か → が) when it follows another kanji.');
+        if (ex.parts.some((p) => (p.changes || []).includes('small-tsu'))) notes.add('“っ” means the kanji’s last sound shortens before a hard sound (がく → がっ).');
+      }
+      return many ? `<div class="rread"><p class="rhead muted">${esc(ex.reading)}</p>${body}</div>` : body;
+    });
+    return `<section class="rbreak"><h3>How the reading is built</h3>${blocks.join('')}${[...notes].map((n) => `<p class="muted rnote">${esc(n)}</p>`).join('')}</section>`;
   }
 
   /** Your own synonyms and notes for one subject (stored on WaniKani as its study material). */

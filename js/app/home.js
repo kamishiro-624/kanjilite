@@ -3,7 +3,7 @@
 (function (KL) {
   'use strict';
   const S = KL.S;
-  const { $, Keep, Session, app, dlg, ensureLocal, esc, flushBg, guardContext, loading, openModal, openSettings, setPracticeMode, setPracticeOrder, setPracticeSize, setSessionSize, settings, signInToSync, syncFailed, tile, toast, userKnown } = KL;
+  const { $, Keep, Session, app, dlg, ensureLocal, esc, flushBg, guardContext, loading, openModal, openSettings, setPracticeMode, setPracticeOrder, setPracticeSize, setSessionSize, settings, settled, signInToSync, syncFailed, tile, toast, userKnown } = KL;
 
   // ---------- home ----------
   // Everything on this screen is worked out from the saved copy of your data, so it opens instantly, costs no
@@ -20,6 +20,7 @@
       return d.toLocaleString([], sameDay ? { hour: 'numeric' } : { weekday: 'short', hour: 'numeric' });
     };
     let shown = '';
+    let syncing = !settled(); // a returning visit is still catching up: no counts or warnings until it has
     let progressHtml = '';
     let numbersHtml = '';
     let critHtml = '';
@@ -47,8 +48,8 @@
         case 'plan': return `<div class="dw-body" id="dash-plan">${planHtml}</div>`;
         case 'today': return `<div class="dw-body" id="dash-today">${todayHtml}</div>`;
         case 'todo': return `<div class="dw-body todo">
-          <a class="reviews${sd.reviews ? '' : ' off'}" href="#/reviews"><span class="what">Reviews</span><span class="count">${sd.reviews}</span></a>
-          <a class="lessons${sd.lessons ? '' : ' off'}" href="#/lessons"><span class="what">Lessons</span><span class="count">${sd.lessons}</span></a>
+          <a class="reviews${sd.reviews || syncing ? '' : ' off'}" href="#/reviews"><span class="what">Reviews</span><span class="count"${syncing ? ' aria-label="Checking for new reviews"' : ''}>${syncing ? '…' : sd.reviews}</span></a>
+          <a class="lessons${sd.lessons || syncing ? '' : ' off'}" href="#/lessons"><span class="what">Lessons</span><span class="count"${syncing ? ' aria-label="Checking for new lessons"' : ''}>${syncing ? '…' : sd.lessons}</span></a>
         </div>`;
         case 'session': return `<div class="dw-body"><div class="panel session-panel">
           <label for="h-size"><b>Reviews per session</b></label>
@@ -62,7 +63,7 @@
         case 'critical': return `<div class="dw-body" id="dash-critical">${v === Layout.get().cfg.critical.v ? critHtml : critFor(v)}</div>`;
         case 'upcoming': return `<div class="dw-body"><div class="panel">
           <h2>Coming up</h2>
-          ${sd.upcomingAll.length ? Dash.comingUp(sd.upcomingAll, v, hourLabel)
+          ${syncing ? '<p class="muted">Checking for reviews done elsewhere…</p>' : sd.upcomingAll.length ? Dash.comingUp(sd.upcomingAll, v, hourLabel, sd.reviews)
             : `<p class="muted">${sd.nextReviewsAt ? 'Next reviews: ' + esc(new Date(sd.nextReviewsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : 'Nothing scheduled in the next 24 hours.'}</p>`}
         </div></div>`;
         default: return '';
@@ -76,7 +77,9 @@
       const pendR = api.pending().length;
       const pendS = api.pendingStarts().length;
       const snap = Session.load();
-      const sig = JSON.stringify([u.level, sd, pendR, pendS, snap && snap.items.length]);
+      const wasSyncing = syncing;
+      syncing = !settled();
+      const sig = JSON.stringify([u.level, syncing ? null : sd, syncing, pendR, pendS, snap && snap.items.length]);
       if (!force && sig === shown) return;
       // Don't rebuild the screen under someone who is typing in the session-length box.
       if (!force && app.contains(document.activeElement) && (document.activeElement.tagName === 'INPUT' || document.activeElement.classList.contains('select-btn'))) return;
@@ -111,6 +114,7 @@
       app.innerHTML = `<div class="wrap">
         <div class="greet row between"><div><h1>Hello, ${esc(u.username)}</h1><p class="muted">Level ${u.level}</p></div>
           ${editing ? '' : '<button class="btn ghost small" id="dash-edit" type="button">Customize</button>'}</div>
+        ${syncing ? '<div class="banner info" role="status">Catching up with WaniKani…</div>' : ''}
         ${waiting ? `<div class="banner">${waiting} still waiting to be sent to WaniKani. <button class="link" id="retry-sync" type="button">Send now</button></div>` : ''}
         ${syncHint ? '<div class="banner info">Keep your plan and settings the same on all your devices. <button class="link" id="sync-hint-in" type="button">Sign in</button> <button class="link" id="sync-hint-x" type="button">Not now</button></div>' : ''}
         ${snap ? `<div class="banner info">You have an unfinished review session with <b>${snap.items.length} item${snap.items.length > 1 ? 's' : ''}</b> left. Open Reviews to pick it up. <button class="link" id="discard-session" type="button">Discard it</button></div>` : ''}
@@ -118,6 +122,7 @@
         <div class="dash-grid${editing ? ' editing' : ''}">${cells}</div>
       </div>`;
 
+      if (wasSyncing && !syncing && X.loaded) setTimeout(paintExtras, 0); // the warnings were held back while catching up
       bindPlan();
       bindGuard();
       bindProgress();
@@ -688,11 +693,14 @@
       const nb = $('#dash-numbers'); if (nb) nb.innerHTML = numbersHtml;
 
       // Workload check: what you are piling up against what you manage. Needs your review history, so it waits for that.
-      guardRes = Guard.evaluate(guardContext(user.id, lvl, X.hist, X.rs, X.progress ? X.progress.fraction : null));
+      // While a returning visit is still catching up, nothing here is judged: the saved copy may show reviews that were done
+      // elsewhere and a plan that has since changed, and warnings built from it would be false alarms.
+      const ready = settled();
+      guardRes = ready ? Guard.evaluate(guardContext(user.id, lvl, X.hist, X.rs, X.progress ? X.progress.fraction : null)) : null;
       const guardOn = Guard.prefs().on;
       paintGuard();
       // A toast the first time per day the picture gets worse (and only once the saved copy is fresh, so a stale one can't cry wolf).
-      if (!announced && X.loaded && guardOn && (Local._lastRefresh > 0 || navigator.onLine === false)) {
+      if (!announced && X.loaded && guardOn && ready && guardRes) {
         announced = true;
         const msg = Guard.toAnnounce(guardRes);
         if (msg) toast(msg, 7000);
@@ -709,17 +717,17 @@
           backlog: X.backlog ? X.backlog.queued : 0, current: X.backlog ? X.backlog.cur : 0, est: planEst,
         });
       }
-      planHtml = planEv && !Plan.dismissedToday() ? PlanView.banner(plan, planEv, guardOn ? guardRes : null) : '';
+      planHtml = ready && planEv && !Plan.dismissedToday() ? PlanView.banner(plan, planEv, guardOn ? guardRes : null) : '';
       const pb = $('#dash-plan'); if (pb) { pb.innerHTML = planHtml; bindPlan(); }
 
       // Today's lessons and reviews against the plan (all from the saved copy, no requests).
-      if (planEv && planEv.state !== 'done') {
+      if (ready && planEv && planEv.state !== 'done') {
         const dk = Stats.dayKey(new Date(now));
         const doneToday = counts[dk] || 0;
         const midnight = new Date(now); midnight.setHours(24, 0, 0, 0);
         // The day's review total is worked out once and kept (see Plan.reviewsToday), so the bar only moves as you review.
         // It waits for the saved copy to be brought up to date first, so stale data isn't locked in.
-        const rt = Plan.reviewsToday(doneToday, Local.reviewsDueBy(midnight.getTime()), Local._lastRefresh > 0 || navigator.onLine === false);
+        const rt = Plan.reviewsToday(doneToday, Local.reviewsDueBy(midnight.getTime()), ready);
         const acc = X.rs ? Stats.accuracyOf(X.rs.rows) : null;
         const planAcc = plan.acc != null ? plan.acc : Plan.DEFAULT_ACC;
         todayHtml = PlanView.today(plan, {
@@ -731,7 +739,7 @@
           acc,
           guard: Object.assign({ on: guardOn }, guardRes.allowance, { note: guardRes.recovery ? guardRes.recovery.planText : '' }),
           // Reviews a day from new lessons at your accuracy now (the saved figure is from when you made the plan).
-          rpd: plan.lpd ? Plan.reviewsPerDay(plan.lpd, Math.max(1, (plan.end - plan.start) / 86400000), acc != null ? acc : planAcc) : 0,
+          rpd: plan.lpd ? (Plan.loadOf(plan, acc != null ? acc : planAcc) || { avg: 0 }).avg : 0,
         });
       } else todayHtml = '';
       const tb = $('#dash-today'); if (tb) tb.innerHTML = todayHtml;
@@ -777,9 +785,10 @@
     };
     window.addEventListener('kl-settings', onSettings);
     const unsub = Local.subscribe(redraw);
+    const unsubSync = window.Sync && Sync.on ? Sync.on(() => { if (!stale() && syncing !== !settled()) { draw(); paintExtras(); } }) : () => {};
     const tick = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 30000);
     const sync = setInterval(() => { if (document.visibilityState === 'visible') Local.refresh({ minAge: 4 * 60000 }).catch(syncFailed); }, 60000);
-    S.cleanup = () => { clearInterval(tick); clearInterval(sync); unsub(); S.onUserChange = null; window.removeEventListener('kl-settings', onSettings); document.removeEventListener('keydown', onShortcut); };
+    S.cleanup = () => { clearInterval(tick); clearInterval(sync); unsub(); unsubSync(); S.onUserChange = null; window.removeEventListener('kl-settings', onSettings); document.removeEventListener('keydown', onShortcut); };
 
     // Send anything waiting, in the background.
     if (api.pending().length || api.pendingStarts().length) flushBg().then(() => draw());

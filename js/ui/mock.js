@@ -124,7 +124,7 @@
         const counts = [18, 9, 6, 0, 4, 11, 7, 3, 0, 5, 14, 8, 2, 0, 6, 9, 4, 3, 0, 7, 12, 5, 2, 8];
         const rows = [];
         counts.forEach((n, i) => { if (n) rows.push({ available_at: new Date(first + i * HOUR).toISOString(), count: n }); });
-        html = wrap(`<div class="panel"><h2>Coming up</h2>${Dash.comingUp(rows, v, env.hourLabel)}</div>`);
+        html = wrap(`<div class="panel"><h2>Coming up</h2>${Dash.comingUp(rows, v, env.hourLabel, 12)}</div>`);
         break;
       }
       default: return '';

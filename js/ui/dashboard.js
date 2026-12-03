@@ -206,19 +206,23 @@
   /**
    * rows: [{ available_at, count }] for the next 24 hours, soonest first (every row, whatever is shown).
    * level: 1 brief (4 times), 2 standard (8), 3 detailed (all of them). label(iso) names a time.
-   * Each row also shows a running total: how many reviews will have come due by then, counting every row above it.
+   * due: how many reviews are due right now. Each row also shows a running total: how many reviews will have come due by
+   * then, the ones due now included, so the last total is the same figure as the workload check and today's plan use.
    */
-  function comingUp(rows, level, label) {
-    let run = 0;
+  function comingUp(rows, level, label, due) {
+    const now = Math.max(0, Math.round(due || 0));
+    let run = now;
     const withTotal = rows.map((x) => ({ x, total: (run += x.count) }));
     const shown = level >= 3 ? withTotal : withTotal.slice(0, level === 1 ? 4 : 8);
     const max = Math.max(1, ...shown.map((r) => r.x.count));
     const list = shown.map(({ x, total }) => `<button type="button" class="fc-row" data-up="${esc(x.available_at)}" aria-label="Show the ${plural(x.count, 'item')} due at ${esc(label(x.available_at))}. ${total.toLocaleString()} in total by then">
         <span>${esc(label(x.available_at))}</span><span><span class="bar" style="display:block;width:${Math.max(4, Math.round(x.count / max * 100))}%"></span></span><span class="n">${x.count}</span><span class="n tot">${total.toLocaleString()}</span></button>`).join('');
     const hidden = withTotal.length - shown.length;
+    const upcoming = run - now;
+    const dueNote = now ? ` The totals include the ${now.toLocaleString()} due now.` : '';
     return `<div class="forecast"><div class="fc-head" aria-hidden="true"><span></span><span></span><span class="n">Due</span><span class="n tot">Total</span></div>${list}</div>
-      ${hidden > 0 ? `<p class="fine muted">${plural(hidden, 'more time')} in the next 24 hours, ${run.toLocaleString()} reviews in all.</p>` : ''}
-      ${level >= 3 ? `<p class="fine muted">${run.toLocaleString()} ${run === 1 ? 'review comes' : 'reviews come'} due in the next 24 hours, on top of what is due now.</p>` : ''}`;
+      ${hidden > 0 ? `<p class="fine muted">${plural(hidden, 'more time')} in the next 24 hours, ${run.toLocaleString()} reviews in all by then.${dueNote}</p>` : ''}
+      ${level >= 3 && hidden <= 0 ? `<p class="fine muted">${upcoming.toLocaleString()} ${upcoming === 1 ? 'review comes' : 'reviews come'} due in the next 24 hours${now ? `, ${run.toLocaleString()} counting the ${now.toLocaleString()} due now` : ''}.</p>` : ''}`;
   }
 
   // ---------------------------------------------------------------- customizing the dashboard

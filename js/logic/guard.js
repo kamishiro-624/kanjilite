@@ -54,19 +54,25 @@
    * The reviews already on the calendar, followed forward: each item is reviewed when it falls due (or now, if it is
    * overdue), is assumed to be answered correctly, and then waits for its next stage's interval, and so on. Mistakes add
    * repeats, so the counts are scaled by the usual retry factor for this accuracy.
-   * items: [{ stage (1..8), at (ms, when it falls due) }]. Returns { raw, days, avg, peak, peakDay } for the next `n`
+   * items: [{ stage (1..8), at (ms, when it falls due) }]. Returns { raw, days, sched, avg, peak, peakDay } for the next `n`
    * days counted from `now` in 24-hour steps (day 0 includes everything already due).
+   *   days   what to expect: every review of every item, repeats of items answered meanwhile and mistakes included.
+   *   sched  what is already on the calendar: each item's next review only, no repeats and no mistakes. Day 0 is what is
+   *          due now plus what falls due in the next 24 hours, the same total the dashboard's Coming up list ends on.
    */
   function forecast(items, now, n, acc) {
     const rf = 1 + (1 - Math.min(1, Math.max(0.5, acc == null ? 0.85 : acc)));
     const raw = new Array(n).fill(0);
+    const sched = new Array(n).fill(0);
     (items || []).forEach((it) => {
       let s = it.stage, t = Math.max(it.at, now);
       if (!(s >= 1 && s <= 8) || !Number.isFinite(t)) return;
+      let first = true;
       for (;;) {
         const b = Math.floor((t - now) / DAY);
         if (b >= n) break;
         raw[b] += rf;
+        if (first) { sched[b] += 1; first = false; }
         s += 1;
         if (s >= 9) break;
         t += WAIT_H[s] * HOUR;
@@ -75,7 +81,7 @@
     const days = raw.map((x) => Math.round(x));
     let peak = 0, peakDay = 0;
     days.forEach((x, i) => { if (x > peak) { peak = x; peakDay = i; } });
-    return { raw, days, avg: days.reduce((a, b) => a + b, 0) / n, peak, peakDay };
+    return { raw, days, sched, avg: days.reduce((a, b) => a + b, 0) / n, peak, peakDay };
   }
 
   /** Extra reviews, per day for the next week, that one lesson started now brings (4 hours, 12 hours, 35 hours, ...). */
@@ -122,13 +128,18 @@
       });
     }
     const fc = forecast(c.items, now, 7, acc);
-    const day0 = Math.max(fc.days[0], due), day1 = fc.days[1];
+    // Two different numbers, named apart everywhere they are shown: what is already on the calendar (due now plus what falls
+    // due in the next 24 hours: the total the Coming up list ends on) and what to expect (that plus the repeats of items you
+    // answer meanwhile, and mistakes).
+    const sched0 = Math.max(fc.sched[0], due);
+    const day0 = Math.max(fc.days[0], sched0), day1 = fc.days[1];
     if (!backlog && Math.max(day0, day1) >= Math.max(1.5 * C, 120)) {
+      const repeats = day0 - sched0 >= Math.max(10, 0.1 * sched0);
       add({
         id: 'ahead', sev: 1,
         title: 'A heavy day is coming',
-        text: `About ${n0(day0)} reviews come up over the next 24 hours (${n0(due)} already due)${day1 >= C ? `, then about ${n0(day1)} the day after` : ''}. That includes the repeats of items you answer today. Reviews unlock on their own schedule, so just do what is ready, in short sessions, and skip new lessons today.`,
-        short: `About ${n0(Math.max(day0, day1))} reviews over the next day or two. Go easy on new lessons.`,
+        text: `${n0(sched0)} reviews are due now or come due over the next 24 hours (${n0(due)} already due)${repeats ? `, and about ${n0(day0)} once the repeats of items you answer today are counted` : ''}${day1 >= C ? `. About ${n0(day1)} are expected in the 24 hours after that` : ''}. Reviews unlock on their own schedule, so just do what is ready, in short sessions, and skip new lessons today.`,
+        short: `${n0(sched0)} reviews are due or come due within 24 hours${day1 >= C ? `, about ${n0(day1)} the day after` : ''}. Go easy on new lessons.`,
         action: due ? { label: 'Start reviews', href: '#/reviews' } : null,
       });
     }
@@ -179,13 +190,16 @@
     }
 
     if (c.plan && c.plan.target && c.plan.end > now && (c.pos == null || c.pos < c.plan.target)) {
-      const pk = c.plan.rpk || (c.plan.rpd || 0) * 1.3;
-      if (pk > C * 1.25) {
+      // At your accuracy now, worked out the way the plan screen and today's plan do it (Plan.loadOf), not the figure frozen
+      // when the plan was saved, so the three never quote different numbers.
+      const ld = Plan.loadOf(c.plan, acc);
+      const pk = ld ? ld.peak : 0;
+      if (ld && pk > C * 1.25) {
         const sev = pk > C * 1.9 ? 2 : 1;
         add({
           id: 'plan', sev,
           title: 'Your plan is heavier than you are used to',
-          text: `It averages about ${n0(c.plan.rpd || pk)} reviews a day and about ${n0(pk)} in its busiest weeks, against the ${n0(C)} you are comfortable with. Moving the date back a little keeps the same goal with a much lighter load.`,
+          text: `At your accuracy it averages about ${n0(ld.avg || pk)} reviews a day and about ${n0(pk)} in its busiest weeks, against the ${n0(C)} you are comfortable with. Moving the date back a little keeps the same goal with a much lighter load.`,
           short: `Your plan needs about ${n0(pk)} reviews a day at its busiest. A later date would be safer.`,
           action: { label: 'Open plan', href: '#/plan' },
         });
@@ -238,7 +252,7 @@
         }
       }
       recovery = {
-        due, soon: Math.max(0, day0 - due), days, pace, pile: !!(backlog || skipped),
+        due, soon: Math.max(0, sched0 - due), days, pace, pile: !!(backlog || skipped),
         peak: { n: restPeak, day: restPeakDay, label: when(restPeakDay) },
         lessonsPaused: paused, lessonsEased: allowance.eased, planText,
         sessionTip: due >= 120 ? 50 : 0,
@@ -247,7 +261,7 @@
 
     return {
       sev, level: sev === 2 ? 'high' : sev === 1 ? 'watch' : 'ok', cap, warnings: W, recovery, allowance, forecast: fc,
-      m: { due, next24, apprentice: app, lpd7, proj, safe, since, backlog, loadSev, appSev: loadSev, weekAvg: restAvg, lessonSev },
+      m: { due, next24, sched0, expected0: day0, apprentice: app, lpd7, proj, safe, since, backlog, loadSev, appSev: loadSev, weekAvg: restAvg, lessonSev },
     };
   }
 
@@ -311,5 +325,5 @@
     return null;
   }
 
-  root.Guard = { prefs, capacity, forecast, safeLessons, daysSinceReview, evaluate, visible, snooze, snoozed, toAnnounce, toPush, afterLessons, afterReviews, KEYS: K, DEFAULT_CAP };
+  root.Guard = { WAIT_H, HOUR, prefs, capacity, forecast, safeLessons, daysSinceReview, evaluate, visible, snooze, snoozed, toAnnounce, toPush, afterLessons, afterReviews, KEYS: K, DEFAULT_CAP };
 })(typeof window !== 'undefined' ? window : globalThis);

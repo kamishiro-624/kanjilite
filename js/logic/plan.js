@@ -124,6 +124,22 @@
   function reviewsPerDay(lpd, days, acc) { return simulate(lpd, days, acc).avg; }
 
   /**
+   * The review load of a saved plan at an answer accuracy: { avg, peak } reviews a day, worked out the same way as when the
+   * plan was made (see make) but at `acc`, so the dashboard's warning, today's plan and the saved-plan card all quote one
+   * figure instead of the one frozen at the accuracy the plan was saved with. Plans saved without a lessons-a-day figure
+   * fall back to the numbers they were saved with.
+   */
+  function loadOf(p, acc) {
+    if (!p) return null;
+    const days = Math.max(1, (p.end - p.start) / DAY);
+    if (p.lpd > 0) {
+      const r = simulate(p.lpd, days, acc == null ? (p.acc != null ? p.acc : DEFAULT_ACC) : acc);
+      return { avg: Math.round(r.avg), peak: Math.round(r.peak), live: true };
+    }
+    return p.rpd || p.rpk ? { avg: Math.round(p.rpd || 0), peak: Math.round(p.rpk || (p.rpd || 0) * 1.3), live: false } : null;
+  }
+
+  /**
    * The earliest end date whose busiest weeks stay within `ceiling` reviews a day. mk(end) must return a Plan.make result.
    * Searches between `lo` (the earliest possible date) and `hi`; returns null if even `hi` is too heavy.
    * More time means fewer lessons a day, so the busiest week only ever gets lighter as the date moves back.
@@ -335,5 +351,5 @@
     return { total, done, over: Math.max(0, done - total) };
   }
 
-  root.Plan = { owed, OWED_AFTER_DAYS, DEFAULT_ACC, DEFAULT_ITEMS, fastestDays, make, endForPeak, curveOf, shapeFields, reviewsPerDay, reviewsToday, levelFraction, levelStatus, daysFor, scheduleOf, outlook, evaluate, load, save, revise, drift, clear, dismissedToday, dismiss };
+  root.Plan = { owed, OWED_AFTER_DAYS, DEFAULT_ACC, DEFAULT_ITEMS, fastestDays, make, endForPeak, curveOf, shapeFields, reviewsPerDay, loadOf, reviewsToday, levelFraction, levelStatus, daysFor, scheduleOf, outlook, evaluate, load, save, revise, drift, clear, dismissedToday, dismiss };
 })(window);

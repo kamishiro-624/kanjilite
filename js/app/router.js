@@ -79,7 +79,7 @@
     // Review notifications run on every screen, not just the dashboard (no-op if already started or switched off).
     Notify.start({
       summary: () => Local.summary(), sync: () => Local.refresh({ minAge: 60000 }), subscribe: Local.subscribe,
-      guard: async () => { const r = await guardNow(); return r ? Guard.toPush(r) : null; },
+      guard: async () => { if (!(await KL.whenSettled(5000))) return null; const r = await guardNow(); return r ? Guard.toPush(r) : null; },
     });
     return user;
   }

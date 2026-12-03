@@ -11,6 +11,7 @@
     loading('Loading lessons…');
     await ensureLocal();
     if (stale()) return;
+    if (!KL.settled()) { loading('Catching up with WaniKani…'); await KL.whenSettled(6000); if (stale()) return; } // not a pile that was done elsewhere
     const all = Local.lessonsAvailable();
     if (!all.length) return empty('No lessons right now', 'New lessons unlock as you pass items in your reviews.');
     // If reviews are piled up, say so before adding to the pile (a prompt; "Start lessons anyway" always works).

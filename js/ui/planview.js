@@ -322,7 +322,7 @@
           <div class="cards">
             <div class="card"><b>${r1(planned)}</b><span>days per level</span><small>${c ? `From today: ${r1(c.perLevel)}` : `As saved on ${esc(dateText(saved.start))}`}</small></div>
             <div class="card"><b>${saved.lpd ? num(saved.lpd) : '–'}</b><span>new lessons a day</span><small>${c ? `From today: ${num(c.lessonsPerDay)}` : 'As saved'}</small></div>
-            <div class="card"><b>${saved.rpd ? '~' + num(saved.rpd) : '–'}</b><span>reviews a day</span><small>${saved.rpk ? `Busiest weeks: ${num(saved.rpk)}` : ''}</small></div>
+            ${(() => { const ld = Plan.loadOf(saved, acc); return `<div class="card"><b>${ld && ld.avg ? '~' + num(ld.avg) : '–'}</b><span>reviews a day</span><small>${ld && ld.peak ? `Busiest weeks: ${num(ld.peak)}${ld.live ? ' (at your accuracy now)' : ''}` : ''}</small></div>`; })()}
           </div>
           <p class="fine">Big figure: as saved. From today: what keeping the same date takes now.</p>
           <div class="row" style="margin-top:10px"><button class="btn ghost" id="plan-clear" type="button">Remove plan</button></div>

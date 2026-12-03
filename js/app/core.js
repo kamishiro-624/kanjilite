@@ -37,6 +37,7 @@
     get showStage() { return localStorage.getItem('kl_show_stage') !== '0'; },
     get srsToast() { return localStorage.getItem('kl_srs_toast') !== '0'; },
     get autoplay() { return localStorage.getItem('kl_autoplay') === '1'; }, // off unless switched on
+    get voice() { return localStorage.getItem('kl_voice') === '1'; }, // answer by voice (mic button in the quiz); off unless switched on
     get wrongDelay() { return getNum('kl_wrong_delay', 1000); }, // ms "Next" stays locked after a wrong answer
     get practiceSize() { return Math.max(5, Math.min(200, getNum('kl_practice_size', 20))); }, // items in one extra-practice session
     get practiceDakuten() { return localStorage.getItem('kl_practice_dakuten') === '1'; }, // "Different readings" also holds dakuten-changed words
@@ -47,6 +48,10 @@
     get flash() { return localStorage.getItem('kl_flash') !== '0'; }, // the colour wash after an answer
     get flashLevel() { return Math.max(10, Math.min(200, getNum('kl_flash_level', 100))); }, // percent of the normal strength
   };
+  /** Voice answers on or off. The mic button in the quiz and the switch in Settings both use this, so it stays on between cards and sessions. */
+  function setVoice(on) {
+    try { localStorage.setItem('kl_voice', on ? '1' : '0'); } catch (e) { /* storage refused: it stays as it was */ }
+  }
   function applyTheme() {
     const t = settings.theme;
     if (t === 'light' || t === 'dark' || t === 'glass') document.documentElement.dataset.theme = t;
@@ -176,5 +181,5 @@
     if (location.hash === hash) route(); else location.hash = hash;
   }
 
-  Object.assign(KL, { $, LESSON_CAP, Session, app, applyFx, applyTheme, dlg, flashDrop, flashPrime, fxLite, screenFlash, empty, esc, flushBg, go, loading, rand, settings, shuffle, toast });
+  Object.assign(KL, { $, LESSON_CAP, Session, app, applyFx, applyTheme, dlg, flashDrop, flashPrime, fxLite, screenFlash, empty, esc, flushBg, go, loading, rand, setVoice, settings, shuffle, toast });
 })(window.KL = window.KL || {});

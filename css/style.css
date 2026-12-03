@@ -336,6 +336,26 @@ p { margin: 0 0 .75rem; }
 .answer input.shake { animation: shake .35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
 @media (prefers-reduced-motion: reduce) { .answer input.shake { animation: none; } .progress i { transition: none; } }
+/* Voice answers: a mic button at the start of the answer row. Pressed = voice answers are on; the ring pulses while the mic is open. */
+.answer .mic {
+  flex: none; min-width: 0; width: 48px; margin: 6px 0 6px 6px; padding: 0; overflow: visible;
+  display: grid; place-items: center; background: transparent; color: var(--muted);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+.answer .mic svg { width: 24px; height: 24px; }
+.answer .mic:hover { color: var(--ink); }
+.answer .mic[aria-pressed="true"] { background: var(--accent); color: #fff; box-shadow: none; }
+.answer .mic[aria-pressed="true"] rect { fill: currentColor; }
+.answer .mic.listening::after {
+  content: ""; position: absolute; inset: -2px; border-radius: 12px; border: 2px solid var(--accent);
+  pointer-events: none; animation: mic-ring 1.5s ease-out infinite;
+}
+@keyframes mic-ring { from { transform: scale(1); opacity: .8; } to { transform: scale(1.4); opacity: 0; } }
+/* After an answer the row takes the verdict colour, so the mic goes quiet (still tappable to turn voice answers off or on). */
+.answer.ok .mic, .answer.bad .mic { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .55); }
+.answer.ok .mic[aria-pressed="true"], .answer.bad .mic[aria-pressed="true"] { background: rgba(0, 0, 0, .28); box-shadow: none; }
+.answer.ok .mic:hover, .answer.bad .mic:hover { background: rgba(0, 0, 0, .4); }
+@media (prefers-reduced-motion: reduce) { .answer .mic.listening::after { animation: none; opacity: .6; } }
 .qmsg { min-height: 1.6em; margin: 8px 2px; font-weight: 600; text-align: center; }
 .qmsg.warn { color: var(--bad); }
 .verdict {
@@ -872,6 +892,7 @@ rect.hm:hover { stroke: var(--ink); stroke-width: 1.5; }
   .qtop .link { min-height: 40px; padding: 8px 10px; }
   .answer input { font-size: 1.35rem; padding: 14px 8px; }
   .answer button { min-width: 84px; padding: 0 16px; }
+  .answer .mic { width: 44px; }
 }
 /* Keyboard open: tighten the card so the glyph, the answer box and the progress bar all stay on screen. */
 .kb-open .quiz { padding-bottom: 12px; }
@@ -1134,6 +1155,7 @@ a.pk:hover, a.pk:focus-visible { background: var(--hover); border-color: var(--m
 :root[data-fx="lite"] .qbox.res-ok, :root[data-fx="lite"] .qbox.res-bad, :root[data-fx="lite"] .qbadge,
 :root[data-fx="lite"] .answer button.nudge, :root[data-fx="lite"] .answer input.shake, :root[data-fx="lite"] dialog[open],
 :root[data-fx="lite"] .aplay.playing svg { animation: none; }
+:root[data-fx="lite"] .answer .mic.listening::after { animation: none; opacity: .6; }
 :root[data-fx="lite"] .qbox, :root[data-fx="lite"] .progress i, :root[data-fx="lite"] .answer, :root[data-fx="lite"] .lp-tip { transition: none; }
 :root[data-fx="lite"] #srs-toast { transition: opacity .12s; transform: translate(-50%, 0); }
 :root[data-fx="lite"] .select-pop { animation: none; }
@@ -1163,3 +1185,5 @@ a.pk:hover, a.pk:focus-visible { background: var(--hover); border-color: var(--m
 .rwhole { font-size: 1.3rem; margin: 4px 0; }
 .rwj { font-family: var(--mincho); }
 .rnote { margin: 6px 0 0; font-size: .85rem; }
+.rread { margin: 0 0 12px; }
+.rhead { margin: 0 0 4px; font-family: var(--mincho); font-size: 1rem; }

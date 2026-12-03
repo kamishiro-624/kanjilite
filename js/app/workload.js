@@ -16,7 +16,8 @@
     const today = Stats.dayKey(new Date(now));
     let apprentice = 0, lessons7 = 0, lessonsToday = 0;
     const items = []; // everything still to review, for the forecast of the days ahead (not just Apprentice)
-    const queued = new Set(api.pending().map((r) => r.assignment_id));
+    const pending = api.pending();
+    const queued = new Set(pending.map((r) => r.assignment_id));
     Local.allAssignments().forEach((a) => {
       const d = a.data;
       if (d.hidden) return;
@@ -27,11 +28,38 @@
         if (t >= week) { lessons7++; if (Stats.dayKey(new Date(t)) === today) lessonsToday++; }
       }
     });
+    // Reviews answered here but not sent yet are not due any more, but they are not gone: each comes back at its next
+    // stage. Leaving them out made the forecast too light whenever a session had just been finished.
+    const byId = new Map(Local.allAssignments().map((x) => [x.id, x]));
+    pending.forEach((r) => {
+      const a = byId.get(r.assignment_id);
+      const d = a && a.data;
+      if (!d || d.hidden || !(d.srs_stage >= 1 && d.srs_stage <= 8)) return;
+      const ns = KL.nextStage(d.srs_stage, (r.incorrect_meaning_answers || 0) + (r.incorrect_reading_answers || 0));
+      const at = Date.parse(r.created_at);
+      if (ns >= 1 && ns <= 8 && Number.isFinite(at)) items.push({ stage: ns, at: at + Guard.WAIT_H[ns] * Guard.HOUR });
+    });
     return {
       now, due, next24: Math.max(0, Local.reviewsDueBy(now + 86400000) - due), apprentice, items, lessons7, lessonsToday,
       counts: Stats.dayCounts(hist), acc: rs ? Stats.accuracyOf(rs.rows) : null,
       plan: Plan.load(userId), pos: frac != null ? level + frac : null,
     };
+  }
+
+  /** Is everything warnings and counts are built from up to date: the saved WaniKani data and, when it is on, the synced plan
+      and review counts? False while a returning visit is still catching up (see Local.settled and Sync.settled). */
+  const settled = () => Local.settled() && (!window.Sync || Sync.settled());
+  /** Resolves once settled() is true, or after `ms` whichever comes first. Resolves to settled(). */
+  function whenSettled(ms) {
+    return new Promise((resolve) => {
+      if (settled()) return resolve(true);
+      let off1 = () => {}, off2 = () => {}, timer = 0;
+      const fin = () => { clearTimeout(timer); off1(); off2(); resolve(settled()); };
+      const check = () => { if (settled()) fin(); };
+      off1 = Local.subscribe(check);
+      if (window.Sync && Sync.on) off2 = Sync.on(check);
+      timer = setTimeout(fin, ms || 6000);
+    });
   }
 
   /** The guard's verdict right now, from what is saved on this device. null until there is data. */
@@ -48,6 +76,7 @@
     const p = Guard.prefs();
     if (!p.on || !p.gate) return true;
     let res = null;
+    await whenSettled(6000); // don't warn about a pile that was cleared on another device
     try { res = await guardNow(); } catch (e) { return true; }
     if (!res) return true;
     const a = res.allowance, m = res.m;
@@ -72,5 +101,5 @@
     return true;
   }
 
-  Object.assign(KL, { guardContext, guardNow, lessonsGate });
+  Object.assign(KL, { guardContext, guardNow, lessonsGate, settled, whenSettled });
 })(window.KL);

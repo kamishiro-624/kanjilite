@@ -12,6 +12,7 @@
     flushBg(); // sent in the background, paced to the rate limit
     await ensureLocal();
     if (stale()) return;
+    if (!KL.settled()) { loading('Catching up with WaniKani…'); await KL.whenSettled(6000); if (stale()) return; } // not a pile that was done elsewhere
     // Worked out locally. Items you already answered that are still waiting to be sent are left out.
     const all = Local.reviewsDue();
     if (!all.length) { Session.clear(); return empty('No reviews right now', 'Come back when your next reviews are due.'); }

@@ -19,6 +19,8 @@
   const DAY = 24 * 3600 * 1000;
   const HOUR = 3600 * 1000;
   const SUBJECT_CHECK_EVERY = 6 * HOUR;
+  const FRESH_MS = 10 * 60000;  // a saved copy synced this recently needs no "catching up" state
+  const GRACE_MS = 10000;       // the longest a screen waits for a sync before showing what it has
   const LEVEL_CHUNK = 5; // levels fetched per request (a level has roughly 100 to 300 subjects; pages hold 1000)
 
   const asg = new Map();       // assignment id -> assignment
@@ -51,6 +53,17 @@
       emitTimer = null;
       listeners.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
     }, 250);
+  }
+
+  // The wait for a sync is counted from the page opening, or the tab becoming visible again after a while away.
+  let waitFrom = Date.now();
+  if (typeof document !== 'undefined') {
+    setTimeout(() => emit(), GRACE_MS + 100);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      waitFrom = Date.now();
+      setTimeout(() => emit(), GRACE_MS + 100);
+    });
   }
 
   const Local = {
@@ -270,15 +283,40 @@
       const bg = !o.interactive;
       Local._refreshing = (async () => {
         await Local.ready;
-        const a = await Local._syncAssignments(bg, o.onProgress);
-        const m = await Local._syncMaterials(bg);
-        Local._lastRefresh = Date.now();
-        if (a || m) emit();
-        return a || m;
+        const was = Local.settled();
+        try {
+          const a = await Local._syncAssignments(bg, o.onProgress);
+          const m = await Local._syncMaterials(bg);
+          Local._lastRefresh = Date.now();
+          Local._failedAt = 0;
+          setMeta('synced_at', Local._lastRefresh).catch(() => {});
+          if (a || m || !was) emit(); // also when only the "caught up" state changed, so screens stop waiting
+          return a || m;
+        } catch (e) {
+          Local._failedAt = Date.now();
+          emit(); // stop waiting: the saved copy is what there is
+          throw e;
+        }
       })();
       const done = () => { Local._refreshing = null; };
       Local._refreshing.then(done, done);
       return Local._refreshing;
+    },
+
+    /**
+     * Is the saved copy recent enough to draw counts and warnings from? After a long time away it is not: every review
+     * that came due meanwhile would show at once, as a pile, and warnings would be worked out from it, before the sync
+     * that shows what was done elsewhere has finished. Screens show a "catching up" state until this is true. It becomes
+     * true when a sync finishes (or fails, or is offline), or after a short wait, so a slow network never hides things for long.
+     */
+    _failedAt: 0,
+    settled() {
+      if (!meta.asg_at) return true;                       // nothing saved yet: the first download has its own progress screen
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+      const last = Math.max(Local._lastRefresh, meta.synced_at || 0);
+      if (Date.now() - last < FRESH_MS) return true;
+      if (Local._failedAt >= waitFrom) return true;
+      return Date.now() - waitFrom > GRACE_MS;
     },
 
     async _syncAssignments(bg, onProgress) {

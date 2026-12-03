@@ -3,7 +3,7 @@
 (function (KL) {
   'use strict';
   const S = KL.S;
-  const { $, Keep, STAGES, Session, TYPE_LABEL, app, esc, flushBg, glyph, glyphClass, go, nextStage, rand, renderInfo, settings, toast, typeClass } = KL;
+  const { $, Keep, STAGES, Session, TYPE_LABEL, app, esc, flushBg, glyph, glyphClass, go, nextStage, rand, renderInfo, setVoice, settings, toast, typeClass } = KL;
 
   // ---------- quiz engine (reviews and the lesson quiz) ----------
   /** Your synonyms for an item right now, so ones added in the details during a session count immediately. */
@@ -33,6 +33,111 @@
     // warm-up is never waiting out of sight in the queue while the new item it leads into is already being asked.
     const BATCH = Math.max(10, opts.poolSize | 0);
     const doneN = () => st.doneBase + st.done.length;
+
+    // ---------- voice answers ----------
+    // The mic button in the answer row (and the switch in Settings) turns voice answers on, and they stay on from card
+    // to card and session to session. Each card starts a listen in the language it needs (English for a meaning,
+    // Japanese for a reading) and the listen ends when the answer goes in. What is heard goes through the same checks
+    // as a typed answer. A right answer is submitted for you; a wrong one just lands in the box, so you can say it
+    // again, edit it or tap Check. Typing into the box takes over for that card.
+    const ICON_MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    const VOICE_ERRORS = {
+      'not-allowed': 'Microphone access is blocked. Allow it in your browser’s site settings, then tap the mic again.',
+      'service-not-allowed': 'Microphone access is blocked. Allow it in your browser’s site settings, then tap the mic again.',
+      'audio-capture': 'No microphone was found, so voice answers are off.',
+      'language-not-supported': 'This browser can’t recognise that language, so voice answers are off.',
+      network: 'Voice recognition needs a connection, so voice answers are off.',
+    };
+    let micState = 'idle'; // idle | starting | listening
+    let voiceTimer = 0; // a right answer heard mid-sentence is sent after a beat, in case the sentence goes on
+    const voiceOn = () => !!voice && settings.voice;
+    const voice = Mic.supported ? Mic.create({
+      onHeard: heard,
+      onState: (s) => { micState = s; paintMic(); },
+      onError: voiceError,
+    }) : null;
+    const speechLang = (kind) => kind === 'reading' ? 'ja-JP' : (/^en\b/i.test(navigator.language || '') ? navigator.language : 'en-US');
+    const placeholder = () => {
+      const reading = !!st.cur && st.cur.kind === 'reading';
+      if (voiceOn() && micState === 'listening' && st.phase === 'ask') return reading ? 'きいています…' : 'Listening…';
+      return reading ? 'こたえ' : 'Your answer';
+    };
+
+    function paintMic() {
+      const b = $('#q-mic');
+      if (!b) return;
+      const on = voiceOn();
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.classList.toggle('listening', on && micState === 'listening');
+      b.title = on ? 'Voice answers are on. Tap to turn off.' : 'Answer by voice';
+      const input = $('#q-input');
+      if (input && st.cur) input.placeholder = placeholder();
+    }
+
+    /** Listen while a question is waiting for its answer (and voice answers are on); otherwise don't. */
+    function voiceSync() {
+      clearTimeout(voiceTimer);
+      if (!voice) return;
+      if (voiceOn() && st.phase === 'ask' && st.cur) voice.start(speechLang(st.cur.kind)); else voice.stop();
+      paintMic();
+    }
+
+    function toggleVoice() {
+      if (!voice) return;
+      const on = !settings.voice;
+      setVoice(on);
+      // A phone puts its keyboard away while you talk (more room for the card) and brings it back when you stop.
+      if (on) { if (coarsePointer()) $('#q-input').blur(); } else if (coarsePointer() && st.phase === 'ask') focusInput();
+      voiceSync();
+    }
+
+    function voiceError(code) {
+      setVoice(false);
+      paintMic();
+      msg(VOICE_ERRORS[code] || 'Voice answers stopped working, so they are off. You can still type.', true);
+      if (coarsePointer() && st.phase === 'ask') focusInput();
+    }
+
+    /** Something was heard: `alts` are the recogniser's best guesses; `final` is false while the person is still talking. */
+    function heard(alts, final) {
+      if (!st.cur || st.phase !== 'ask' || UI.anyDialogOpen()) return;
+      clearTimeout(voiceTimer);
+      const { item, kind } = st.cur;
+      const input = $('#q-input');
+      let notice = '';
+      for (const raw of VoiceCheck.candidates(item.subject, kind, alts)) {
+        const res = judge(item, kind, raw);
+        // Only an exact match is sent on its own. The typo tolerance typed answers get would let "three" pass for
+        // "tree", because a recogniser hears real words, not typos. A close match waits in the box for Check.
+        if (res.correct && !res.fuzzy) {
+          const answer = kind === 'reading' && res.kana ? res.kana : raw;
+          input.value = answer;
+          msg('');
+          const send = () => { if (st.phase === 'ask' && st.cur && st.cur.item === item && input.value === answer) submit(); };
+          if (final) send(); else voiceTimer = setTimeout(send, 350);
+          return;
+        }
+        if (kind === 'reading' && res.invalid && !notice) notice = res.invalid; // e.g. the on'yomi was said where the kun'yomi is wanted
+      }
+      const said = VoiceCheck.display(kind, alts[0]);
+      input.value = said;
+      if (!final) msg('');
+      else if (notice) msg(notice, true);
+      else msg(`Heard “${said}”. Say it again, or tap Check to submit it.`);
+    }
+
+    function focusInput() {
+      const input = $('#q-input');
+      if (!input) return;
+      // preventScroll: the page must not jump (and push the card off screen) when the keyboard comes up.
+      try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+    }
+
+    /** How an answer is judged, for typed and spoken answers alike. */
+    function judge(item, kind, raw) {
+      return kind === 'meaning' ? Check.meaning(item.subject, liveSynonyms(item), raw)
+        : fromMeaning(item) ? Check.readingByMeaning(item.subject, raw, item.similar) : Check.reading(item.subject, raw);
+    }
 
     // A finished item is sent to WaniKani as soon as you move on to the next card
     // (until then "Undo answer" can still take it back).
@@ -75,9 +180,11 @@
     function next() {
       hideSrsToast();
       commit();
+      if (voiceOn() && window.Sound) Sound.stop(); // a recording still playing would be heard by the mic
       while (st.pool.length < BATCH && st.queue.length) st.pool.push(st.queue.shift());
       if (!st.pool.length) {
         st.phase = 'done';
+        if (voice) voice.stop();
         document.body.classList.remove('in-quiz'); // the summary screen gets its header back
         if (opts.persist) Session.clear();
         opts.onFinish(st);
@@ -148,6 +255,7 @@
         <div class="qbox" id="q-box">
           ${cardHTML}
           <form id="q-form" class="answer" autocomplete="off">
+            ${voice ? `<button id="q-mic" class="mic" type="button" aria-pressed="false" aria-label="Voice answers">${ICON_MIC}</button>` : ''}
             <input id="q-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
             <button id="q-go" type="submit">Check</button>
           </form>
@@ -176,11 +284,11 @@
         $('#q-msg').classList.remove('warn');
       }
       input.lang = isReading ? 'ja' : 'en';
-      input.placeholder = isReading ? 'こたえ' : 'Your answer';
+      input.placeholder = placeholder();
       input.setAttribute('aria-label', label);
       updateTop();
-      // preventScroll: the page must not jump (and push the card off screen) when the keyboard comes up.
-      try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+      // With voice answers on, a phone keeps its keyboard down. Otherwise the box is focused (see focusInput).
+      if (!(voiceOn() && coarsePointer())) focusInput();
       if (window.scrollY) window.scrollTo(0, 0);
 
       if (rebuild) {
@@ -190,6 +298,8 @@
             if (input.value !== st.shown) input.value = st.shown || '';
             return;
           }
+          // Typing takes over for this card: stop listening, so the mic can't overwrite what is being typed.
+          if (voice && voice.active) { voice.stop(); clearTimeout(voiceTimer); paintMic(); }
           if (e.isComposing || !st.cur || st.cur.kind !== 'reading') return;
           const v = Kana.toKana(input.value);
           if (v !== input.value) input.value = v;
@@ -197,6 +307,11 @@
         input.addEventListener('beforeinput', (e) => { if (st.phase !== 'ask' && e.cancelable) e.preventDefault(); });
         // Tapping Check/Next must not pull focus off the answer box, or the keyboard closes.
         $('#q-go').addEventListener('mousedown', (e) => { if (coarsePointer()) e.preventDefault(); });
+        const mic = $('#q-mic');
+        if (mic) {
+          mic.addEventListener('mousedown', (e) => { if (coarsePointer()) e.preventDefault(); });
+          mic.addEventListener('click', toggleVoice);
+        }
         $('#q-form').addEventListener('submit', (e) => {
           e.preventDefault();
           if (st.phase === 'ask') submit();
@@ -219,6 +334,7 @@
         save();
         toast('Wrapping up: finish the items already in progress.');
       };
+      voiceSync();
     }
 
     function msg(text, warn) {
@@ -230,8 +346,7 @@
     function submit() {
       const input = $('#q-input');
       const { item, kind } = st.cur;
-      const res = kind === 'meaning' ? Check.meaning(item.subject, liveSynonyms(item), input.value)
-        : fromMeaning(item) ? Check.readingByMeaning(item.subject, input.value, item.similar) : Check.reading(item.subject, input.value);
+      const res = judge(item, kind, input.value);
       if (res.invalid) {
         msg(res.invalid, true);
         input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
@@ -247,6 +362,7 @@
       if (res.correct) { st.correct++; item.pending = item.pending.filter((k) => k !== kind); } else { item.incorrect[kind]++; }
       st.lastCorrect = !!res.correct;
       st.phase = 'feedback';
+      voiceSync(); // the answer is in: stop listening
       if (res.correct && !item.pending.length) {
         st.pool = st.pool.filter((i) => i !== item);
         st.done.push(item);
@@ -390,7 +506,7 @@
       $('#q-undo').onclick = undo;
       // Touch screens: keep the cursor in the answer box so the keyboard stays open and Enter goes to the next card.
       // Keyboard users still land on the button, as before.
-      if (coarsePointer()) { try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); } } else btn.focus();
+      if (coarsePointer()) { if (!voiceOn()) focusInput(); } else btn.focus();
     }
 
     // Keyboard undo, and make sure a finished card is saved when you leave the page.
@@ -403,8 +519,11 @@
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     };
     const onHide = () => { if (document.visibilityState === 'hidden') commit(); };
+    // Browsers stop listening while the page is in the background: carry on when it is back.
+    const onShow = () => { if (document.visibilityState === 'visible' && voice && voiceOn() && st.phase === 'ask') voice.resume(); };
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', onHide);
+    document.addEventListener('visibilitychange', onShow);
     window.addEventListener('pagehide', commit);
     document.body.classList.add('in-quiz');
     KL.flashPrime();
@@ -413,7 +532,10 @@
       KL.flashDrop();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onHide);
+      document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('pagehide', commit);
+      if (voice) voice.stop();
+      clearTimeout(voiceTimer);
       hideSrsToast();
       commit();
     };

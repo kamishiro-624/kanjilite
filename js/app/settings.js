@@ -3,7 +3,7 @@
 (function (KL) {
   'use strict';
   const S = KL.S;
-  const { $, Backup, Keep, Session, applyFx, applyTheme, dlg, esc, go, openModal, renderSyncCard, settings, toast } = KL;
+  const { $, Backup, Keep, Session, applyFx, applyTheme, dlg, esc, go, openModal, renderSyncCard, setVoice, settings, toast } = KL;
 
   // ---------- settings ----------
   const setSessionSize = (v) => {
@@ -60,6 +60,9 @@
           ${UI.switchHTML('s-stage', settings.showStage, 'Show the item’s SRS stage on review cards')}
           ${UI.switchHTML('s-srstoast', settings.srsToast, 'Show the new SRS stage after each answer')}
           ${UI.switchHTML('s-autoplay', settings.autoplay, 'Play audio after a correct answer', 'Plays the native-speaker recording of a vocabulary word. Kanji and radicals don’t play automatically. Off by default.')}
+          ${UI.switchHTML('s-voice', settings.voice && Mic.supported, 'Answer by voice', Mic.supported
+            ? 'Adds a mic button to the answer box. Say the answer and it is sent as soon as it is right; a wrong guess waits for you to tap Check. Meanings are heard in English and readings in Japanese. Your browser does the listening, and it may send the audio to its maker to be turned into text. Off by default.'
+            : 'This browser has no speech recognition. Chrome, Edge and Safari do.')}
         </section>
         <section class="setcard"><h3>Lessons</h3>
           <div class="field"><label for="s-batch">Lessons per batch</label>${UI.selectHTML('s-batch', nums([3, 5, 7, 10]), settings.lessonBatch)}
@@ -173,6 +176,8 @@
     $('#s-pdaku').onchange = (e) => { localStorage.setItem('kl_practice_dakuten', e.target.checked ? '1' : '0'); window.dispatchEvent(new Event('kl-settings')); };
     $('#s-b2b').onchange = (e) => localStorage.setItem('kl_b2b', e.target.checked ? '1' : '0');
     $('#s-autoplay').onchange = (e) => { localStorage.setItem('kl_autoplay', e.target.checked ? '1' : '0'); if (!e.target.checked && window.Sound) Sound.stop(); };
+    $('#s-voice').disabled = !Mic.supported;
+    $('#s-voice').onchange = (e) => setVoice(e.target.checked);
     $('#s-level').onchange = (e) => localStorage.setItem('kl_show_level', e.target.checked ? '1' : '0');
     $('#s-stage').onchange = (e) => localStorage.setItem('kl_show_stage', e.target.checked ? '1' : '0');
     $('#s-srstoast').onchange = (e) => localStorage.setItem('kl_srs_toast', e.target.checked ? '1' : '0');

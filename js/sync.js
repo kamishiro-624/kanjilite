@@ -22,6 +22,9 @@
   const CHECK_EVERY = 5 * 60 * 1000;
   const MAX_VALUE = 60000;      // longest value accepted from the database (the rules cap them much lower)
   const tokenAllowed = cfg.allowTokenSync === true;
+  const FRESH = 10 * 60 * 1000; // a sync this recent means this device's plan and review counts are current
+  const GRACE = 10 * 1000;      // the longest anyone waits for it
+  let waitFrom = Date.now();
 
   // The only keys that are ever synced. The Firestore rules in SYNC.md list the same ones, so a new setting
   // added to the app has to be added in both places.
@@ -207,6 +210,15 @@
   const Sync = {
     configured,
     isVolatile,
+    /** True when this device's plan, settings and daily review counts can be trusted to be current: not signed in to sync,
+        synced recently, or the wait is over (it finished, failed, is offline or took too long). Screens hold back warnings
+        built from them until then, so a plan or review count that another device changed does not cause a false alarm. */
+    settled() {
+      if (!configured || read(ON) !== '1') return true;
+      if (state.error || navigator.onLine === false) return true;
+      if (state.last && Date.now() - state.last < FRESH) return true;
+      return Date.now() - waitFrom > GRACE;
+    },
     status: () => ({ configured, tokenAllowed, user: state.user, busy: state.busy, error: state.error, last: state.last, ready: state.ready, withToken: withToken(), remembered: read(ON) === '1' }),
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
@@ -318,6 +330,7 @@
 
   // Back on the tab or back online: check straight away. Leaving the tab: send what has not gone yet.
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { waitFrom = Date.now(); setTimeout(emit, GRACE + 100); }
     if (!state.user) return;
     if (document.visibilityState === 'visible' && auth && auth.currentUser && state.user.password && !state.user.verified) {
       // they may have just clicked the link in the verification email
@@ -328,6 +341,8 @@
   });
   root.addEventListener('online', () => { if (state.user) Sync.syncNow(); });
   setInterval(() => { if (state.user && document.visibilityState === 'visible' && Date.now() - state.last > CHECK_EVERY) Sync.syncNow(); }, 60000);
+
+  setTimeout(emit, GRACE + 100);
 
   root.Sync = Sync;
 })(window);
