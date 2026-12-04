@@ -1,3 +1,22 @@
+/* Japanese glyphs. Kanji are shared with Chinese and Korean (Han unification), so a character such as 直 or 骨 is drawn
+   with Japanese shapes only if a Japanese font draws it. Without a lang attribute the browser falls back to the system's
+   own CJK font, which on a device set to Chinese is a Chinese one. These two names point at the Japanese fonts a device
+   has and are tried first, but only for kana, kanji and Japanese punctuation, so Latin text keeps its usual font.
+   If a device has none of them, the rest of the font stack is used as before. */
+@font-face {
+  font-family: "KL Gothic JP";
+  src: local("Hiragino Sans"), local("Hiragino Kaku Gothic ProN"), local("Yu Gothic UI"), local("Yu Gothic"), local("Meiryo UI"), local("Meiryo"),
+    local("Noto Sans CJK JP Regular"), local("NotoSansCJKjp-Regular"), local("Noto Sans CJK JP"), local("Noto Sans JP"), local("Source Han Sans JP"),
+    local("IPAexGothic"), local("IPAPGothic"), local("TakaoPGothic"), local("VL PGothic");
+  unicode-range: U+3000-30FF, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "KL Mincho JP";
+  src: local("Hiragino Mincho ProN"), local("Yu Mincho"), local("Noto Serif CJK JP Regular"), local("NotoSerifCJKjp-Regular"), local("Noto Serif CJK JP"),
+    local("Noto Serif JP"), local("Source Han Serif JP"), local("IPAexMincho"), local("IPAMincho"), local("TakaoMincho");
+  unicode-range: U+3000-30FF, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+
 :root {
   --paper: #eceef2;
   --surface: #fafbfc;
@@ -21,8 +40,8 @@
   --tag-m-bg: #3d4fc4;
   --tag-m-ink: #ffffff;
   --backdrop: rgba(8, 10, 18, .55);
-  --sans: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
-  --mincho: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "Source Han Serif", serif;
+  --sans: "KL Gothic JP", system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  --mincho: "KL Mincho JP", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "Source Han Serif", serif;
   color-scheme: light dark;
 }
 :root[data-theme="light"] { color-scheme: light; }
